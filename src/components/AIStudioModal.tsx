@@ -1,0 +1,328 @@
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, Loader2, Sparkles, X } from 'lucide-react';
+import { buildAIPrompt, parseFlowPicJSON } from '../schema/flowpic';
+import { loadAIConfig, saveAIConfig, useFlowStore, type AIConfig } from '../store/useFlowStore';
+
+interface AIStudioModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+type ModalTab = 'generate' | 'prompt' | 'json' | 'presets';
+
+export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) => {
+  const { doc, setDoc, loadPreset, notify } = useFlowStore();
+  const [tab, setTab] = useState<ModalTab>('generate');
+  const [topic, setTopic] = useState('个人多端 AI 智能体工作流');
+  const [jsonText, setJsonText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  // BYOK OpenAI-compatible API settings (stored locally in browser)
+  const [aiCfg, setAiCfg] = useState<AIConfig>(loadAIConfig);
+  const [generating, setGenerating] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setJsonText(JSON.stringify(doc, null, 2));
+      setError(null);
+    }
+  }, [open, doc]);
+
+  if (!open) return null;
+
+  const updateCfg = (patch: Partial<AIConfig>) => {
+    const next = { ...aiCfg, ...patch };
+    setAiCfg(next);
+    saveAIConfig(next);
+  };
+
+  const handleDirectGenerate = async () => {
+    if (!aiCfg.apiKey.trim()) {
+      setError('请先填写 API Key，或切换到「复制 AI 提示词」免 Key 使用任意网页 AI。');
+      return;
+    }
+    setGenerating(true);
+    setError(null);
+    try {
+      const endpoint = `${aiCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${aiCfg.apiKey.trim()}`,
+        },
+        body: JSON.stringify({
+          model: aiCfg.model.trim() || 'gpt-4o-mini',
+          temperature: 0.3,
+          messages: [
+            { role: 'system', content: 'You are a senior systems architect. Output ONLY valid FlowPic v1.0 JSON.' },
+            { role: 'user', content: buildAIPrompt(topic) },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`HTTP ${res.status}: ${txt.slice(0, 180)}`);
+      }
+      const data = await res.json();
+      const content: string = data?.choices?.[0]?.message?.content ?? '';
+      const parsed = parseFlowPicJSON(content);
+      if (!parsed.ok) {
+        setJsonText(content);
+        setTab('json');
+        setError(parsed.error);
+        return;
+      }
+      setDoc(parsed.data, true);
+      onClose();
+      notify('AI 已生成并完成自动排版');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '请求失败，请检查 Base URL 与跨域配置');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleApplyJson = () => {
+    const parsed = parseFlowPicJSON(jsonText);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    setDoc(parsed.data, true);
+    onClose();
+    notify('已通过 Zod 校验并渲染新流程图');
+  };
+
+  const handleCopyPrompt = () => {
+    navigator.clipboard?.writeText(buildAIPrompt(topic));
+    setCopied(true);
+    notify('已复制 AI 绘图提示词');
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const inputCls =
+    'w-full rounded-lg border border-white/10 bg-[#09090b] px-3 py-2 text-xs text-zinc-100 outline-none focus:border-sky-400/70';
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl max-h-[88vh] rounded-2xl border border-white/15 bg-[#121216] shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Sparkles size={15} />
+            <span>AI 同款出图 · Schema JSON · 模板库</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="flex gap-1 px-5 pt-2.5 border-b border-white/10">
+          {([
+            ['generate', 'AI 一键直出 (BYOK)'],
+            ['prompt', '复制 AI 提示词 (免 Key)'],
+            ['json', '导入 / 编辑 JSON'],
+            ['presets', '内置模板库'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setTab(key);
+                setError(null);
+              }}
+              className={`px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer ${
+                tab === key
+                  ? 'border-white text-white'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-3.5">
+          {tab === 'generate' && (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs text-zinc-400">描述你想画的架构或流程</label>
+                <textarea
+                  rows={3}
+                  className={inputCls}
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="例如：我的家庭实验室网络拓扑，包含 Cloudflare Tunnel、OpenWrt、PVE 宿主机、3 个容器服务与 NAS 备份..."
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] text-zinc-400">API Base URL (OpenAI 兼容)</label>
+                  <input
+                    className={inputCls}
+                    value={aiCfg.baseUrl}
+                    onChange={(e) => updateCfg({ baseUrl: e.target.value })}
+                    placeholder="https://api.openai.com/v1"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] text-zinc-400">Model 模型名</label>
+                  <input
+                    className={inputCls}
+                    value={aiCfg.model}
+                    onChange={(e) => updateCfg({ model: e.target.value })}
+                    placeholder="gpt-4o-mini / gemini-2.5-flash"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] text-zinc-400">API Key（仅存本机浏览器）</label>
+                  <input
+                    type="password"
+                    className={inputCls}
+                    value={aiCfg.apiKey}
+                    onChange={(e) => updateCfg({ apiKey: e.target.value })}
+                    placeholder="sk-..."
+                  />
+                </div>
+              </div>
+
+              {error && <div className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</div>}
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[11px] text-zinc-500">
+                  生成结果经 Zod 严格校验，省略坐标时自动调用 Dagre 层次排版。
+                </span>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={handleDirectGenerate}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-4 py-2 text-xs font-semibold hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
+                >
+                  {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                  <span>{generating ? '生成中...' : '立即生成并排版'}</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {tab === 'prompt' && (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs text-zinc-400">想让 AI 画什么主题？</label>
+                <input className={inputCls} value={topic} onChange={(e) => setTopic(e.target.value)} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs text-zinc-400">复制下方提示词发给 Gemini / Claude / ChatGPT，再将返回的 JSON 粘贴到「导入 JSON」：</label>
+                <textarea
+                  readOnly
+                  rows={11}
+                  className={`${inputCls} font-mono text-[11.5px] leading-relaxed`}
+                  value={buildAIPrompt(topic)}
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyPrompt}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-3.5 py-2 text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
+                >
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copied ? '已复制' : '一键复制提示词'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('json')}
+                  className="rounded-lg border border-white/12 bg-white/5 px-3.5 py-2 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+                >
+                  去粘贴 JSON
+                </button>
+              </div>
+            </>
+          )}
+
+          {tab === 'json' && (
+            <>
+              <textarea
+                rows={14}
+                className={`${inputCls} font-mono text-[11.5px] leading-relaxed`}
+                value={jsonText}
+                onChange={(e) => setJsonText(e.target.value)}
+              />
+              {error && <div className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</div>}
+              <div className="flex justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(jsonText);
+                    notify('已复制 JSON');
+                  }}
+                  className="rounded-lg border border-white/12 bg-white/5 px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+                >
+                  复制 JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyJson}
+                  className="rounded-lg bg-white text-[#09090b] px-4 py-1.5 text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
+                >
+                  校验并立即渲染
+                </button>
+              </div>
+            </>
+          )}
+
+          {tab === 'presets' && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                {
+                  key: 'personal' as const,
+                  title: 'Personal Agent Stack',
+                  desc: '1:1 复刻原视频的 7 分镜架构：NetBird 专网、Forcas/Orca 客户端、三机算力、9→3×3 网格形变与共享记忆。',
+                  meta: '10 节点 · 7 分镜',
+                },
+                {
+                  key: 'rag' as const,
+                  title: 'Enterprise AI RAG Pipeline',
+                  desc: '企业级检索增强生成与多模型路由架构，演示同款语言在云原生架构上的复用。',
+                  meta: '7 节点 · 4 分镜',
+                },
+                {
+                  key: 'blank' as const,
+                  title: '空白起步画布',
+                  desc: '仅含 2 个基础节点与 1 个分镜，适合完全从零亲手绘制。',
+                  meta: '2 节点 · 1 分镜',
+                },
+              ].map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => {
+                    loadPreset(p.key);
+                    onClose();
+                  }}
+                  className="text-left rounded-xl border border-white/10 bg-[#18181d] p-4 hover:border-white/45 hover:bg-[#1f1f26] transition-all flex flex-col gap-1.5 cursor-pointer"
+                >
+                  <div className="text-[13px] font-semibold text-white">{p.title}</div>
+                  <div className="text-[11.5px] text-zinc-400 leading-relaxed flex-1">{p.desc}</div>
+                  <div className="text-[10.5px] text-zinc-500 pt-1">{p.meta}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

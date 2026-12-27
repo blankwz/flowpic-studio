@@ -1,0 +1,7 @@
+node_modules/
+dist/
+_frames/
+*.mp4
+.DS_Store
+.env
+.env.local

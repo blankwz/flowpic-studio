@@ -1,0 +1,474 @@
+import { create } from 'zustand';
+import { temporal } from 'zundo';
+import type { FlowEdge, FlowNode, FlowPicDocument, FlowScene, NodeVisibility } from '../schema/flowpic';
+import { applyAutoLayout } from '../engine/layout';
+import { createBlankPreset, createPersonalAgentStackPreset, createRAGPipelinePreset } from '../data/presets';
+
+const STORAGE_KEY = 'flowpic_studio_v2_doc';
+const AI_CFG_KEY = 'flowpic_studio_v2_ai';
+
+export interface AIConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+function loadSavedDoc(): FlowPicDocument {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as FlowPicDocument;
+      if (parsed && Array.isArray(parsed.nodes) && Array.isArray(parsed.scenes) && parsed.scenes.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return createPersonalAgentStackPreset();
+}
+
+function saveDoc(doc: FlowPicDocument) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(doc));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadAIConfig(): AIConfig {
+  try {
+    const raw = localStorage.getItem(AI_CFG_KEY);
+    if (raw) return JSON.parse(raw) as AIConfig;
+  } catch {
+    // ignore
+  }
+  return {
+    baseUrl: 'https://api.openai.com/v1',
+    apiKey: '',
+    model: 'gpt-4o-mini',
+  };
+}
+
+export function saveAIConfig(cfg: AIConfig) {
+  try {
+    localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore
+  }
+}
+
+export type AppMode = 'present' | 'edit';
+export type InspectorTab = 'element' | 'scene' | 'meta';
+
+interface FlowState {
+  doc: FlowPicDocument;
+  sceneIdx: number;
+  mode: AppMode;
+  isPlaying: boolean;
+  selectedType: 'node' | 'edge' | null;
+  selectedId: string | null;
+  inspectorTab: InspectorTab;
+  connectMode: boolean;
+  connectSourceId: string | null;
+  toast: string | null;
+
+  // Document mutations (tracked by Zundo undo/redo)
+  setDoc: (next: FlowPicDocument, resetScene?: boolean) => void;
+  updateDocMeta: (patch: Partial<Pick<FlowPicDocument, 'title' | 'subtitle' | 'autoPlayMs' | 'logo'>>) => void;
+  addNode: (type: FlowNode['type']) => void;
+  addNodeAt: (type: FlowNode['type'], cx: number, cy: number) => void;
+  duplicateNode: (id: string) => void;
+  reorderNode: (id: string, position: 'front' | 'back') => void;
+  updateNode: (id: string, patch: Partial<FlowNode>) => void;
+  moveOrResizeNode: (id: string, rect: { x?: number; y?: number; w?: number; h?: number }) => void;
+  deleteNode: (id: string) => void;
+  addEdge: (from: string, to: string) => void;
+  updateEdge: (id: string, patch: Partial<FlowEdge>) => void;
+  reverseEdge: (id: string) => void;
+  deleteEdge: (id: string) => void;
+  addScene: () => void;
+  duplicateScene: () => void;
+  deleteScene: () => void;
+  updateCurrentScene: (patch: Partial<FlowScene>) => void;
+  setSceneNodeState: (nodeId: string, vis: NodeVisibility) => void;
+  runAutoLayout: () => void;
+  loadPreset: (name: 'personal' | 'rag' | 'blank') => void;
+
+  // UI state actions
+  setSceneIdx: (idx: number) => void;
+  nextScene: () => void;
+  prevScene: () => void;
+  setMode: (mode: AppMode) => void;
+  togglePlay: () => void;
+  setPlaying: (v: boolean) => void;
+  select: (type: 'node' | 'edge' | null, id: string | null) => void;
+  setInspectorTab: (tab: InspectorTab) => void;
+  toggleConnectMode: () => void;
+  startConnectFrom: (nodeId: string) => void;
+  handleConnectClick: (nodeId: string) => void;
+  notify: (msg: string) => void;
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+export const useFlowStore = create<FlowState>()(
+  temporal(
+    (set, get) => ({
+      doc: loadSavedDoc(),
+      sceneIdx: 0,
+      mode: 'present',
+      isPlaying: true,
+      selectedType: null,
+      selectedId: null,
+      inspectorTab: 'element',
+      connectMode: false,
+      connectSourceId: null,
+      toast: null,
+
+      setDoc: (next, resetScene = true) => {
+        const laid = applyAutoLayout(next, false);
+        saveDoc(laid);
+        set({
+          doc: laid,
+          sceneIdx: resetScene ? 0 : Math.min(get().sceneIdx, laid.scenes.length - 1),
+          selectedId: null,
+          selectedType: null,
+        });
+      },
+
+      updateDocMeta: (patch) => {
+        const next = { ...get().doc, ...patch };
+        saveDoc(next);
+        set({ doc: next });
+      },
+
+      addNode: (type) => {
+        if (type === 'group') get().addNodeAt(type, 560, 290);
+        else if (type === 'grid-group') get().addNodeAt(type, 640, 410);
+        else get().addNodeAt(type, 640, 252);
+      },
+
+      addNodeAt: (type, cx, cy) => {
+        const id = `node_${Date.now()}`;
+        let node: FlowNode;
+        if (type === 'group') {
+          const w = 640;
+          const h = 280;
+          node = { id, type: 'group', title: '安全区域 Zone', icon: 'lock', x: Math.round((cx - w / 2) / 8) * 8, y: Math.round((cy - h / 2) / 8) * 8, w, h };
+        } else if (type === 'grid-group') {
+          const w = 640;
+          const h = 120;
+          node = {
+            id,
+            type: 'grid-group',
+            title: '工具集合 Tools',
+            icon: 'terminal',
+            x: Math.round((cx - w / 2) / 8) * 8,
+            y: Math.round((cy - h / 2) / 8) * 8,
+            w,
+            h,
+            cols: 3,
+            items: [
+              { title: 'Module A', sub: '模块 A', icon: 'codex' },
+              { title: 'Module B', sub: '模块 B', icon: 'claude' },
+              { title: 'Module C', sub: '模块 C', icon: 'gemini' },
+            ],
+          };
+        } else {
+          const w = 272;
+          const h = 64;
+          node = { id, type: 'card', title: '新节点 Node', subtitle: '功能说明 · Description', icon: 'server', badge: 'Service', x: Math.round((cx - w / 2) / 8) * 8, y: Math.round((cy - h / 2) / 8) * 8, w, h };
+        }
+
+        const { doc, sceneIdx } = get();
+        const scenes = doc.scenes.map((sc, i) => ({
+          ...sc,
+          states: { ...sc.states, [id]: i === sceneIdx ? ('focus' as const) : ('context' as const) },
+        }));
+        const next = { ...doc, nodes: [...doc.nodes, node], scenes };
+        saveDoc(next);
+        set({ doc: next, selectedType: 'node', selectedId: id, inspectorTab: 'element' });
+        get().notify('已添加节点，可直接拖拽位置');
+      },
+
+      duplicateNode: (id) => {
+        const { doc } = get();
+        const orig = doc.nodes.find((n) => n.id === id);
+        if (!orig) return;
+        const newId = `node_${Date.now()}`;
+        const copy: FlowNode = {
+          ...JSON.parse(JSON.stringify(orig)),
+          id: newId,
+          title: `${orig.title} 副本`,
+          x: (orig.x ?? 400) + 32,
+          y: (orig.y ?? 200) + 32,
+        };
+        const scenes = doc.scenes.map((sc) => ({
+          ...sc,
+          states: { ...sc.states, [newId]: sc.states?.[id] ?? 'context' },
+        }));
+        const next = { ...doc, nodes: [...doc.nodes, copy], scenes };
+        saveDoc(next);
+        set({ doc: next, selectedType: 'node', selectedId: newId, inspectorTab: 'element' });
+        get().notify('已复制节点');
+      },
+
+      reorderNode: (id, position) => {
+        const { doc } = get();
+        const target = doc.nodes.find((n) => n.id === id);
+        if (!target) return;
+        const rest = doc.nodes.filter((n) => n.id !== id);
+        const nodes = position === 'front' ? [...rest, target] : [target, ...rest];
+        const next = { ...doc, nodes };
+        saveDoc(next);
+        set({ doc: next });
+        get().notify(position === 'front' ? '已置于顶层' : '已置于底层');
+      },
+
+      updateNode: (id, patch) => {
+        const doc = get().doc;
+        const next = {
+          ...doc,
+          nodes: doc.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+        };
+        saveDoc(next);
+        set({ doc: next });
+      },
+
+      moveOrResizeNode: (id, rect) => {
+        const { doc, sceneIdx } = get();
+        const scene = doc.scenes[sceneIdx];
+        if (scene?.overrides?.[id]) {
+          const nextScenes = doc.scenes.map((sc, i) =>
+            i === sceneIdx
+              ? {
+                  ...sc,
+                  overrides: {
+                    ...sc.overrides,
+                    [id]: { ...sc.overrides?.[id], ...rect },
+                  },
+                }
+              : sc
+          );
+          const next = { ...doc, scenes: nextScenes };
+          saveDoc(next);
+          set({ doc: next });
+        } else {
+          get().updateNode(id, rect);
+        }
+      },
+
+      deleteNode: (id) => {
+        const doc = get().doc;
+        const next = {
+          ...doc,
+          nodes: doc.nodes.filter((n) => n.id !== id),
+          edges: doc.edges.filter((e) => e.from !== id && e.to !== id),
+        };
+        saveDoc(next);
+        set({ doc: next, selectedId: null, selectedType: null });
+        get().notify('已删除节点');
+      },
+
+      addEdge: (from, to) => {
+        const edge: FlowEdge = {
+          id: `e_${Date.now()}`,
+          from,
+          to,
+          fromPort: 'bottom',
+          toPort: 'top',
+          label: '',
+          dashed: false,
+          pulse: true,
+        };
+        const doc = get().doc;
+        const next = { ...doc, edges: [...doc.edges, edge] };
+        saveDoc(next);
+        set({
+          doc: next,
+          connectMode: false,
+          connectSourceId: null,
+          selectedType: 'edge',
+          selectedId: edge.id,
+          inspectorTab: 'element',
+        });
+        get().notify('已创建正交连线');
+      },
+
+      updateEdge: (id, patch) => {
+        const doc = get().doc;
+        const next = {
+          ...doc,
+          edges: doc.edges.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+        };
+        saveDoc(next);
+        set({ doc: next });
+      },
+
+      reverseEdge: (id) => {
+        const doc = get().doc;
+        const next = {
+          ...doc,
+          edges: doc.edges.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  from: e.to,
+                  to: e.from,
+                  fromPort: e.toPort,
+                  toPort: e.fromPort,
+                  fromOffset: e.toOffset,
+                  toOffset: e.fromOffset,
+                }
+              : e
+          ),
+        };
+        saveDoc(next);
+        set({ doc: next });
+        get().notify('已反转连线方向');
+      },
+
+      deleteEdge: (id) => {
+        const doc = get().doc;
+        const next = { ...doc, edges: doc.edges.filter((e) => e.id !== id) };
+        saveDoc(next);
+        set({ doc: next, selectedId: null, selectedType: null });
+        get().notify('已删除连线');
+      },
+
+      addScene: () => {
+        const doc = get().doc;
+        const states: Record<string, NodeVisibility> = {};
+        doc.nodes.forEach((n) => {
+          states[n.id] = 'context';
+        });
+        const newScene: FlowScene = {
+          id: `scene_${Date.now()}`,
+          icon: 'layers',
+          label: `分镜 ${doc.scenes.length + 1}`,
+          captionZh: '在此输入该分镜的中文说明。',
+          captionEn: 'Enter bilingual narration here.',
+          states,
+          camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
+        };
+        const next = { ...doc, scenes: [...doc.scenes, newScene] };
+        saveDoc(next);
+        set({ doc: next, sceneIdx: next.scenes.length - 1, inspectorTab: 'scene' });
+        get().notify('已新增演示分镜');
+      },
+
+      duplicateScene: () => {
+        const { doc, sceneIdx } = get();
+        const cur = doc.scenes[sceneIdx];
+        if (!cur) return;
+        const copy: FlowScene = JSON.parse(JSON.stringify(cur));
+        copy.id = `scene_${Date.now()}`;
+        copy.label = `${cur.label} 副本`;
+        const scenes = [...doc.scenes];
+        scenes.splice(sceneIdx + 1, 0, copy);
+        const next = { ...doc, scenes };
+        saveDoc(next);
+        set({ doc: next, sceneIdx: sceneIdx + 1 });
+        get().notify('已复制当前分镜');
+      },
+
+      deleteScene: () => {
+        const { doc, sceneIdx } = get();
+        if (doc.scenes.length <= 1) {
+          get().notify('至少保留一个分镜');
+          return;
+        }
+        const scenes = doc.scenes.filter((_, i) => i !== sceneIdx);
+        const next = { ...doc, scenes };
+        saveDoc(next);
+        set({ doc: next, sceneIdx: Math.max(0, sceneIdx - 1) });
+        get().notify('已删除分镜');
+      },
+
+      updateCurrentScene: (patch) => {
+        const { doc, sceneIdx } = get();
+        const scenes = doc.scenes.map((sc, i) => (i === sceneIdx ? { ...sc, ...patch } : sc));
+        const next = { ...doc, scenes };
+        saveDoc(next);
+        set({ doc: next });
+      },
+
+      setSceneNodeState: (nodeId, vis) => {
+        const { doc, sceneIdx } = get();
+        const cur = doc.scenes[sceneIdx];
+        if (!cur) return;
+        get().updateCurrentScene({ states: { ...cur.states, [nodeId]: vis } });
+      },
+
+      runAutoLayout: () => {
+        const laid = applyAutoLayout(get().doc, true);
+        saveDoc(laid);
+        set({ doc: laid });
+        get().notify('已完成 Dagre 自动层次排版');
+      },
+
+      loadPreset: (name) => {
+        const preset =
+          name === 'personal'
+            ? createPersonalAgentStackPreset()
+            : name === 'rag'
+              ? createRAGPipelinePreset()
+              : createBlankPreset();
+        saveDoc(preset);
+        set({ doc: preset, sceneIdx: 0, selectedId: null, selectedType: null });
+        get().notify(`已切换模板：${preset.title}`);
+      },
+
+      setSceneIdx: (idx) => set({ sceneIdx: idx }),
+      nextScene: () => {
+        const len = get().doc.scenes.length;
+        set({ sceneIdx: (get().sceneIdx + 1) % Math.max(1, len) });
+      },
+      prevScene: () => {
+        const len = get().doc.scenes.length;
+        set({ sceneIdx: (get().sceneIdx - 1 + len) % Math.max(1, len) });
+      },
+      setMode: (mode) =>
+        set({
+          mode,
+          isPlaying: mode === 'edit' ? false : get().isPlaying,
+          connectMode: false,
+          connectSourceId: null,
+        }),
+      togglePlay: () => {
+        const { mode, isPlaying } = get();
+        set({ mode: mode === 'edit' ? 'present' : mode, isPlaying: !isPlaying });
+      },
+      setPlaying: (v) => set({ isPlaying: v }),
+      select: (selectedType, selectedId) =>
+        set({ selectedType, selectedId, inspectorTab: selectedId ? 'element' : get().inspectorTab }),
+      setInspectorTab: (inspectorTab) => set({ inspectorTab }),
+      toggleConnectMode: () => set({ connectMode: !get().connectMode, connectSourceId: null }),
+      startConnectFrom: (nodeId) => {
+        set({ mode: 'edit', isPlaying: false, connectMode: true, connectSourceId: nodeId });
+        get().notify('已选起点，请点击目标节点完成连线');
+      },
+      handleConnectClick: (nodeId) => {
+        const src = get().connectSourceId;
+        if (!src) {
+          set({ connectSourceId: nodeId });
+          get().notify('已选起点，请点击终点节点');
+        } else if (src === nodeId) {
+          set({ connectSourceId: null });
+        } else {
+          get().addEdge(src, nodeId);
+        }
+      },
+      notify: (msg) => {
+        if (toastTimer) clearTimeout(toastTimer);
+        set({ toast: msg });
+        toastTimer = setTimeout(() => set({ toast: null }), 2200);
+      },
+    }),
+    {
+      partialize: (state) => ({ doc: state.doc }),
+      limit: 50,
+    }
+  )
+);

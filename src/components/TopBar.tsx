@@ -1,0 +1,172 @@
+import React, { useState } from 'react';
+import { Download, Pause, Play, Redo2, Sparkles, Undo2, Wand2 } from 'lucide-react';
+import { useFlowStore } from '../store/useFlowStore';
+import { exportJSON, exportStagePNG, exportStandaloneHTML } from '../engine/exporter';
+import { FlowIcon } from './BrandIcons';
+
+interface TopBarProps {
+  onOpenAI: () => void;
+  stageRef: React.RefObject<HTMLDivElement | null>;
+}
+
+export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, stageRef }) => {
+  const { doc, sceneIdx, mode, isPlaying, setMode, togglePlay, runAutoLayout, notify } = useFlowStore();
+  const [exportOpen, setExportOpen] = useState(false);
+
+  const handleUndo = () => {
+    useFlowStore.temporal.getState().undo();
+    notify('已撤销上一步');
+  };
+
+  const handleRedo = () => {
+    useFlowStore.temporal.getState().redo();
+    notify('已重做');
+  };
+
+  const handlePNG = async () => {
+    setExportOpen(false);
+    if (!stageRef.current) return;
+    try {
+      const sc = doc.scenes[sceneIdx];
+      await exportStagePNG(stageRef.current, doc.title, sc?.label ?? 'scene');
+      notify('已导出高清 PNG 截图');
+    } catch {
+      notify('PNG 导出失败，请重试');
+    }
+  };
+
+  return (
+    <header className="h-12 min-h-12 px-4 flex items-center justify-between gap-3 border-b border-white/[0.06] bg-[#09090b]/85 backdrop-blur-md z-40">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="w-6 h-6 rounded-md bg-white text-[#09090b] flex items-center justify-center shrink-0">
+          <FlowIcon name={doc.logo} size={14} />
+        </div>
+        <span className="text-[13.5px] font-semibold tracking-tight text-zinc-100 whitespace-nowrap">
+          {doc.title}
+        </span>
+        {doc.subtitle && (
+          <span className="text-[12.5px] text-zinc-400 truncate hidden sm:inline">{doc.subtitle}</span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        <div className="inline-flex rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
+          <button
+            type="button"
+            onClick={() => setMode('present')}
+            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+              mode === 'present' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            演示
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('edit')}
+            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+              mode === 'edit' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            编辑画图
+          </button>
+        </div>
+
+        {mode === 'edit' && (
+          <>
+            <button
+              type="button"
+              onClick={handleUndo}
+              title="撤销 (Ctrl+Z)"
+              className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+            >
+              <Undo2 size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              title="重做 (Ctrl+Shift+Z)"
+              className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+            >
+              <Redo2 size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={runAutoLayout}
+              title="基于 Dagre 自动层次排版"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+            >
+              <Wand2 size={13} />
+              <span className="hidden md:inline">智能排版</span>
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={togglePlay}
+          title="空格键切换自动播放"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+        >
+          {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+          <span>{isPlaying ? '暂停' : '播放'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenAI}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white text-[#09090b] text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
+        >
+          <Sparkles size={13} />
+          <span>AI 出图 / 模板</span>
+        </button>
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setExportOpen((v) => !v)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+          >
+            <Download size={13} />
+            <span className="hidden sm:inline">导出</span>
+          </button>
+          {exportOpen && (
+            <div
+              onMouseLeave={() => setExportOpen(false)}
+              className="absolute right-0 mt-1.5 w-44 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setExportOpen(false);
+                  exportStandaloneHTML(doc);
+                  notify('已导出独立可播放 HTML');
+                }}
+                className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                独立演示 HTML
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExportOpen(false);
+                  exportJSON(doc);
+                  notify('已导出 .flowpic.json');
+                }}
+                className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                FlowPic JSON 源码
+              </button>
+              <button
+                type="button"
+                onClick={handlePNG}
+                className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                当前分镜高清 PNG
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+};
