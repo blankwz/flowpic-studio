@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowUpToLine,
+  Box,
   Check,
   CircleDot,
   Clapperboard,
@@ -11,19 +12,23 @@ import {
   Diamond,
   Eye,
   EyeOff,
+  FolderInput,
   GitCommitHorizontal,
+  Image as ImageIcon,
   LayoutGrid,
+  PackageOpen,
   Pencil,
   PlusSquare,
   Sparkles,
   SquareDashed,
   StickyNote,
   Trash2,
+  Type,
   Undo2,
   Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
-import type { EdgeCurve, EdgeMarker, NodeVisibility } from '../schema/flowpic';
+import type { EdgeCurve, NodeVisibility } from '../schema/flowpic';
 
 export type ContextMenuTarget =
   | { kind: 'canvas'; clientX: number; clientY: number; stageX: number; stageY: number }
@@ -40,12 +45,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
   const {
     doc,
     sceneIdx,
+    selectedNodeIds,
     setMode,
     select,
     addNodeAt,
     duplicateNode,
     reorderNode,
     deleteNode,
+    enterSubCanvas,
+    packSelectedIntoSubCanvas,
+    unpackSubCanvas,
     startConnectFrom,
     setSceneNodeState,
     updateEdge,
@@ -75,8 +84,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
   if (!menu) return null;
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
 
-  const menuW = 216;
-  const menuH = menu.kind === 'node' ? 330 : menu.kind === 'edge' ? 280 : 340;
+  const menuW = 224;
+  const menuH = menu.kind === 'node' ? 370 : menu.kind === 'edge' ? 310 : 390;
   const left = Math.min(menu.clientX, window.innerWidth - menuW - 12);
   const top = Math.min(menu.clientY, window.innerHeight - menuH - 12);
 
@@ -87,9 +96,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
   const divider = <div className="h-px bg-white/10 my-1" />;
 
   const renderNodeMenu = (nodeId: string) => {
+    const node = doc.nodes.find((n) => n.id === nodeId);
     const curVis: NodeVisibility = scene?.states?.[nodeId] ?? 'context';
+    const isSubCanvas = node?.type === 'subcanvas' || Boolean(node?.subDoc);
+
     return (
       <>
+        {isSubCanvas && (
+          <>
+            <button type="button" className={itemCls} onClick={() => { enterSubCanvas(nodeId); onClose(); }}>
+              <span className="inline-flex items-center gap-2 text-sky-300"><FolderInput size={13} /> 进入子画布（双击）</span>
+            </button>
+            <button type="button" className={itemCls} onClick={() => { setMode('edit'); unpackSubCanvas(nodeId); onClose(); }}>
+              <span className="inline-flex items-center gap-2"><PackageOpen size={13} /> 拆包释放到当前画布</span>
+            </button>
+            {divider}
+          </>
+        )}
+
         <button type="button" className={itemCls} onClick={() => { setMode('edit'); select('node', nodeId); onClose(); }}>
           <span className="inline-flex items-center gap-2"><Pencil size={13} /> 编辑节点属性</span>
         </button>
@@ -99,9 +123,23 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
         <button type="button" className={itemCls} onClick={() => { setMode('edit'); duplicateNode(nodeId); onClose(); }}>
           <span className="inline-flex items-center gap-2"><Copy size={13} /> 复制节点</span>
         </button>
+        {!isSubCanvas && (
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => {
+              setMode('edit');
+              if (!selectedNodeIds.includes(nodeId)) select('node', nodeId);
+              packSelectedIntoSubCanvas();
+              onClose();
+            }}
+          >
+            <span className="inline-flex items-center gap-2"><Box size={13} /> 封装为子画布模块</span>
+          </button>
+        )}
 
         {divider}
-        <div className="px-2.5 py-1 text-[10.5px] font-medium text-zinc-500">当前分镜状态</div>
+        <div className="px-2.5 py-0.5 text-[10.5px] font-medium text-zinc-500">当前分镜状态</div>
         {([
           ['focus', '高亮聚光 Focus', Sparkles],
           ['context', '常规显示 Context', Eye],
@@ -140,7 +178,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
       return <div className="px-2.5 py-2 text-xs text-zinc-400">该连线为当前分镜动态连线，可在 JSON 中编辑。</div>;
     }
     const curCurve: EdgeCurve = edge.curve ?? 'orthogonal';
-    const curMarker: EdgeMarker = edge.markerEnd ?? 'dot';
     return (
       <>
         <button type="button" className={itemCls} onClick={() => { setMode('edit'); select('edge', edgeId); onClose(); }}>
@@ -150,16 +187,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
           <span className="inline-flex items-center gap-2"><ArrowLeftRight size={13} /> 反转连线方向</span>
         </button>
         {divider}
-        <div className="px-2.5 py-0.5 text-[10px] font-medium text-zinc-500">线型路径</div>
-        {([['orthogonal', '正交折线'], ['bezier', '贝塞尔曲线'], ['straight', '直线']] as const).map(([c, label]) => (
+        <div className="px-2.5 py-0.5 text-[10px] font-medium text-zinc-500">路径线型</div>
+        {([['orthogonal', '圆角正交折线'], ['step', '直角硬折线'], ['bezier', '贝塞尔曲线'], ['straight', '直线']] as const).map(([c, label]) => (
           <button key={c} type="button" className={itemCls} onClick={() => { updateEdge(edgeId, { curve: c }); onClose(); }}>
             <span>{label}</span>
             {curCurve === c && <Check size={13} className="text-sky-400" />}
           </button>
         ))}
         {divider}
-        <button type="button" className={itemCls} onClick={() => { updateEdge(edgeId, { markerEnd: curMarker === 'arrow' ? 'dot' : 'arrow' }); onClose(); }}>
-          <span className="inline-flex items-center gap-2"><GitCommitHorizontal size={13} /> {curMarker === 'arrow' ? '切换为空心圆端' : '切换为箭头端'}</span>
+        <button type="button" className={itemCls} onClick={() => { updateEdge(edgeId, { markerStart: 'arrow', markerEnd: 'arrow' }); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><ArrowLeftRight size={13} /> 设为双向箭头</span>
         </button>
         <button type="button" className={itemCls} onClick={() => { updateEdge(edgeId, { pulse: edge.pulse === false }); onClose(); }}>
           <span className="inline-flex items-center gap-2"><Sparkles size={13} /> {edge.pulse === false ? '开启流动光点' : '关闭流动光点'}</span>
@@ -175,27 +212,36 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
 
   const renderCanvasMenu = (stageX: number, stageY: number) => (
     <>
-      <div className="px-2.5 py-1 text-[10.5px] font-medium text-zinc-500">在此处新建素材</div>
+      <div className="px-2.5 py-0.5 text-[10.5px] font-medium text-zinc-500">在此处新建素材</div>
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('card', stageX, stageY); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><PlusSquare size={13} /> 服务卡片</span>
+        <span className="inline-flex items-center gap-2"><PlusSquare size={13} /> 服务卡片</span><span className="text-[10px] text-zinc-500">1</span>
       </button>
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('decision', stageX, stageY); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><Diamond size={13} /> 判断菱形</span>
+        <span className="inline-flex items-center gap-2"><Diamond size={13} /> 条件分支</span><span className="text-[10px] text-zinc-500">2</span>
       </button>
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('database', stageX, stageY); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><Database size={13} /> 数据库圆柱</span>
+        <span className="inline-flex items-center gap-2"><Database size={13} /> 存储节点</span><span className="text-[10px] text-zinc-500">3</span>
       </button>
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('pill', stageX, stageY); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><CircleDot size={13} /> 胶囊起止</span>
+        <span className="inline-flex items-center gap-2"><CircleDot size={13} /> 胶囊起止</span><span className="text-[10px] text-zinc-500">4</span>
+      </button>
+      <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('text', stageX, stageY); onClose(); }}>
+        <span className="inline-flex items-center gap-2"><Type size={13} /> 文字标题</span><span className="text-[10px] text-zinc-500">5</span>
       </button>
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('note', stageX, stageY); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><StickyNote size={13} /> 说明批注</span>
+        <span className="inline-flex items-center gap-2"><StickyNote size={13} /> 说明批注</span><span className="text-[10px] text-zinc-500">6</span>
+      </button>
+      <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('image', stageX, stageY); onClose(); }}>
+        <span className="inline-flex items-center gap-2"><ImageIcon size={13} /> 图片节点</span><span className="text-[10px] text-zinc-500">7</span>
       </button>
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('group', stageX, stageY); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><SquareDashed size={13} /> 区域分组框</span>
+        <span className="inline-flex items-center gap-2"><SquareDashed size={13} /> 区域分组框</span><span className="text-[10px] text-zinc-500">8</span>
       </button>
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('grid-group', stageX, stageY); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><LayoutGrid size={13} /> 网格容器</span>
+        <span className="inline-flex items-center gap-2"><LayoutGrid size={13} /> 网格容器</span><span className="text-[10px] text-zinc-500">9</span>
+      </button>
+      <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('subcanvas', stageX, stageY); onClose(); }}>
+        <span className="inline-flex items-center gap-2"><Box size={13} /> 子画布模块盒</span><span className="text-[10px] text-zinc-500">0</span>
       </button>
       {divider}
       <button type="button" className={itemCls} onClick={() => { runAutoLayout(); onClose(); }}>
@@ -205,8 +251,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
         <span className="inline-flex items-center gap-2"><Clapperboard size={13} /> 新增演示分镜</span>
       </button>
       <button type="button" className={itemCls} onClick={() => { useFlowStore.temporal.getState().undo(); notify('已撤销上一步'); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><Undo2 size={13} /> 撤销</span>
-        <span className="text-[10px] text-zinc-500">Ctrl+Z</span>
+        <span className="inline-flex items-center gap-2"><Undo2 size={13} /> 撤销</span><span className="text-[10px] text-zinc-500">Ctrl+Z</span>
       </button>
     </>
   );

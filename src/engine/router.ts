@@ -31,6 +31,10 @@ export function buildEdgePath(
     return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
 
+  if (curve === 'step') {
+    return buildOrthogonalPath(p1, p2, fromPort, toPort, 0);
+  }
+
   if (curve === 'bezier') {
     const dist = Math.max(40, Math.hypot(p2.x - p1.x, p2.y - p1.y) * 0.42);
     const c1 = offsetByPort(p1, fromPort, dist);
@@ -50,9 +54,6 @@ function offsetByPort(p: Point, port: PortSide, dist: number): Point {
   }
 }
 
-/**
- * Deterministic 90-degree orthogonal SVG path builder with smooth rounded elbows (r=10px).
- */
 export function buildOrthogonalPath(
   p1: Point,
   p2: Point,
@@ -74,6 +75,9 @@ export function buildOrthogonalPath(
 
   if (isVertFrom && isVertTo) {
     const midY = p1.y + dy * 0.5;
+    if (radius <= 0) {
+      return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p1.x.toFixed(1)} ${midY.toFixed(1)} L ${p2.x.toFixed(1)} ${midY.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
     const r = Math.min(radius, Math.abs(dx) / 2, Math.abs(dy) / 2);
     return [
       `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`,
@@ -87,6 +91,9 @@ export function buildOrthogonalPath(
 
   if (!isVertFrom && !isVertTo) {
     const midX = p1.x + dx * 0.5;
+    if (radius <= 0) {
+      return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${midX.toFixed(1)} ${p1.y.toFixed(1)} L ${midX.toFixed(1)} ${p2.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
     const r = Math.min(radius, Math.abs(dx) / 2, Math.abs(dy) / 2);
     return [
       `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`,
@@ -96,6 +103,12 @@ export function buildOrthogonalPath(
       `Q ${midX.toFixed(1)} ${p2.y.toFixed(1)} ${(midX + sx * r).toFixed(1)} ${p2.y.toFixed(1)}`,
       `L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`,
     ].join(' ');
+  }
+
+  if (radius <= 0) {
+    return isVertFrom
+      ? `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p1.x.toFixed(1)} ${p2.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
+      : `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
 
   const r = Math.min(radius, Math.abs(dx), Math.abs(dy));

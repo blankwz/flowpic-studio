@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowLeft, ArrowRight, Copy, Eye, Sparkles, Trash2 } from 'lucide-react';
+import React, { useRef } from 'react';
+import { ArrowLeft, ArrowRight, Copy, Eye, FolderInput, PackageOpen, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import type {
   BorderStyle,
@@ -16,11 +16,11 @@ import { AVAILABLE_ICONS, FlowIcon } from './BrandIcons';
 
 const ACCENT_SWATCHES: { key: NodeAccent; label: string; dot: string }[] = [
   { key: 'neutral', label: '默认白', dot: 'bg-zinc-200' },
-  { key: 'sky', label: '天空蓝', dot: 'bg-sky-400' },
-  { key: 'emerald', label: '翡翠绿', dot: 'bg-emerald-400' },
-  { key: 'amber', label: '琥珀黄', dot: 'bg-amber-400' },
-  { key: 'rose', label: '珊瑚红', dot: 'bg-rose-400' },
-  { key: 'violet', label: '紫罗兰', dot: 'bg-violet-400' },
+  { key: 'sky', label: '天空蓝', dot: 'bg-sky-300' },
+  { key: 'emerald', label: '翡翠绿', dot: 'bg-emerald-300' },
+  { key: 'amber', label: '琥珀黄', dot: 'bg-amber-300' },
+  { key: 'rose', label: '珊瑚红', dot: 'bg-rose-300' },
+  { key: 'violet', label: '紫罗兰', dot: 'bg-violet-300' },
 ];
 
 const BORDER_STYLES: { key: BorderStyle; label: string }[] = [
@@ -28,7 +28,7 @@ const BORDER_STYLES: { key: BorderStyle; label: string }[] = [
   { key: 'dashed', label: '虚线' },
   { key: 'dotted', label: '点线' },
   { key: 'double', label: '双框' },
-  { key: 'glow', label: '霓虹' },
+  { key: 'glow', label: '微光' },
 ];
 
 const NODE_STATUSES: { key: NodeStatus; label: string }[] = [
@@ -41,10 +41,13 @@ const NODE_STATUSES: { key: NodeStatus; label: string }[] = [
 
 const NODE_TYPES: { key: NodeType; label: string }[] = [
   { key: 'card', label: '服务卡片' },
-  { key: 'decision', label: '判断菱形' },
-  { key: 'database', label: '数据库圆柱' },
+  { key: 'decision', label: '条件分支' },
+  { key: 'database', label: '存储节点' },
   { key: 'pill', label: '胶囊起止' },
+  { key: 'text', label: '文字标题' },
   { key: 'note', label: '说明批注' },
+  { key: 'image', label: '图片节点' },
+  { key: 'subcanvas', label: '子画布模块盒' },
   { key: 'group', label: '区域分组框' },
   { key: 'grid-group', label: '网格容器' },
 ];
@@ -61,6 +64,8 @@ export const Inspector: React.FC = () => {
     updateDocMeta,
     updateNode,
     deleteNode,
+    enterSubCanvas,
+    unpackSubCanvas,
     updateEdge,
     deleteEdge,
     updateCurrentScene,
@@ -73,11 +78,31 @@ export const Inspector: React.FC = () => {
     loadPreset,
     notify,
   } = useFlowStore();
+  const imgInputRef = useRef<HTMLInputElement | null>(null);
 
   if (mode !== 'edit') return null;
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
   const selectedNode = selectedType === 'node' ? doc.nodes.find((n) => n.id === selectedId) : undefined;
   const selectedEdge = selectedType === 'edge' ? doc.edges.find((e) => e.id === selectedId) : undefined;
+
+  const handleUploadImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !selectedNode) return;
+    if (file.size > 4 * 1024 * 1024) {
+      notify('图片请控制在 4MB 以内');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        updateNode(selectedNode.id, { imageUrl: reader.result });
+        notify('已更新节点图片');
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
   const inputCls =
     'w-full rounded-lg border border-white/10 bg-[#0b0b0e] px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-sky-400/70';
@@ -113,31 +138,12 @@ export const Inspector: React.FC = () => {
             </div>
             <div className="flex flex-col gap-1">
               <label className={labelCls}>自动播放间隔（毫秒）</label>
-              <input
-                type="number"
-                min={1200}
-                max={20000}
-                step={200}
-                className={inputCls}
-                value={doc.autoPlayMs ?? 3600}
-                onChange={(e) => updateDocMeta({ autoPlayMs: Math.max(1200, Number(e.target.value) || 3600) })}
-              />
+              <input type="number" min={1200} max={20000} step={200} className={inputCls} value={doc.autoPlayMs ?? 3600} onChange={(e) => updateDocMeta({ autoPlayMs: Math.max(1200, Number(e.target.value) || 3600) })} />
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(JSON.stringify(doc, null, 2));
-                notify('已复制完整 FlowPic JSON');
-              }}
-              className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/5 py-2 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-            >
+            <button type="button" onClick={() => { navigator.clipboard?.writeText(JSON.stringify(doc, null, 2)); notify('已复制完整 FlowPic JSON'); }} className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/5 py-2 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
               <Copy size={13} /> 复制 JSON 源码
             </button>
-            <button
-              type="button"
-              onClick={() => loadPreset('personal')}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer"
-            >
+            <button type="button" onClick={() => loadPreset('personal')} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">
               重置当前画布为默认模板
             </button>
           </>
@@ -146,31 +152,12 @@ export const Inspector: React.FC = () => {
         {inspectorTab === 'scene' && scene && (
           <>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-zinc-400">
-                分镜顺序：{sceneIdx + 1} / {doc.scenes.length}
-              </span>
+              <span className="text-[11px] text-zinc-400">分镜顺序：{sceneIdx + 1} / {doc.scenes.length}</span>
               <div className="inline-flex gap-1">
-                <button
-                  type="button"
-                  disabled={sceneIdx === 0}
-                  onClick={() => moveScene(-1)}
-                  title="向左移动分镜"
-                  className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
-                >
-                  <ArrowLeft size={12} />
-                </button>
-                <button
-                  type="button"
-                  disabled={sceneIdx >= doc.scenes.length - 1}
-                  onClick={() => moveScene(1)}
-                  title="向右移动分镜"
-                  className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
-                >
-                  <ArrowRight size={12} />
-                </button>
+                <button type="button" disabled={sceneIdx === 0} onClick={() => moveScene(-1)} className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"><ArrowLeft size={12} /></button>
+                <button type="button" disabled={sceneIdx >= doc.scenes.length - 1} onClick={() => moveScene(1)} className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"><ArrowRight size={12} /></button>
               </div>
             </div>
-
             <div className="flex flex-col gap-1">
               <label className={labelCls}>分镜标签名称</label>
               <input className={inputCls} value={scene.label} onChange={(e) => updateCurrentScene({ label: e.target.value })} />
@@ -183,46 +170,14 @@ export const Inspector: React.FC = () => {
               <label className={labelCls}>英文解说词（可选）</label>
               <textarea rows={2} className={inputCls} value={scene.captionEn ?? ''} onChange={(e) => updateCurrentScene({ captionEn: e.target.value })} />
             </div>
-
             <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(scene.camera?.autoFit)}
-                onChange={(e) =>
-                  updateCurrentScene({
-                    camera: { scale: scene.camera?.scale ?? 1, tx: scene.camera?.tx ?? 0, ty: scene.camera?.ty ?? 0, autoFit: e.target.checked },
-                  })
-                }
-              />
+              <input type="checkbox" checked={Boolean(scene.camera?.autoFit)} onChange={(e) => updateCurrentScene({ camera: { scale: scene.camera?.scale ?? 1, tx: scene.camera?.tx ?? 0, ty: scene.camera?.ty ?? 0, autoFit: e.target.checked } })} />
               镜头自动聚焦高亮节点 (Auto-Fit)
             </label>
-
-            {!scene.camera?.autoFit && (
-              <div className="grid grid-cols-3 gap-2">
-                <div className="flex flex-col gap-1">
-                  <label className={labelCls}>缩放</label>
-                  <input type="number" step={0.05} className={inputCls} value={scene.camera?.scale ?? 1} onChange={(e) => updateCurrentScene({ camera: { scale: Number(e.target.value) || 1, tx: scene.camera?.tx ?? 0, ty: scene.camera?.ty ?? 0 } })} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className={labelCls}>X 偏移</label>
-                  <input type="number" step={10} className={inputCls} value={scene.camera?.tx ?? 0} onChange={(e) => updateCurrentScene({ camera: { scale: scene.camera?.scale ?? 1, tx: Number(e.target.value) || 0, ty: scene.camera?.ty ?? 0 } })} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className={labelCls}>Y 偏移</label>
-                  <input type="number" step={10} className={inputCls} value={scene.camera?.ty ?? 0} onChange={(e) => updateCurrentScene({ camera: { scale: scene.camera?.scale ?? 1, tx: scene.camera?.tx ?? 0, ty: Number(e.target.value) || 0 } })} />
-                </div>
-              </div>
-            )}
-
             <div className="grid grid-cols-2 gap-1.5">
-              <button type="button" onClick={resetAllNodesVisibleInScene} className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer">
-                <Eye size={12} /> 全员常规显示
-              </button>
-              <button type="button" disabled={!selectedNode} onClick={() => selectedNode && focusOnlyNodeInScene(selectedNode.id)} className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 disabled:opacity-40 cursor-pointer">
-                <Sparkles size={12} /> 仅高亮选中
-              </button>
+              <button type="button" onClick={resetAllNodesVisibleInScene} className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"><Eye size={12} /> 全员常规</button>
+              <button type="button" disabled={!selectedNode} onClick={() => selectedNode && focusOnlyNodeInScene(selectedNode.id)} className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 disabled:opacity-40 cursor-pointer"><Sparkles size={12} /> 仅高亮选中</button>
             </div>
-
             <div className="flex flex-col gap-1.5">
               <label className={labelCls}>各节点聚光状态</label>
               {doc.nodes.map((n) => {
@@ -232,16 +187,7 @@ export const Inspector: React.FC = () => {
                     <span className="truncate text-zinc-200">{n.title}</span>
                     <div className="inline-flex gap-0.5 rounded-md bg-[#09090b] p-0.5 border border-white/[0.06] shrink-0">
                       {(['focus', 'context', 'dim', 'hidden'] as const).map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => setSceneNodeState(n.id, st)}
-                          className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
-                            cur === st
-                              ? st === 'focus' ? 'bg-white text-black font-semibold' : st === 'hidden' ? 'bg-red-500/25 text-red-300' : 'bg-zinc-700 text-white'
-                              : 'text-zinc-500 hover:text-zinc-300'
-                          }`}
-                        >
+                        <button key={st} type="button" onClick={() => setSceneNodeState(n.id, st)} className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${cur === st ? (st === 'focus' ? 'bg-white text-black font-semibold' : st === 'hidden' ? 'bg-red-500/25 text-red-300' : 'bg-zinc-700 text-white') : 'text-zinc-500 hover:text-zinc-300'}`}>
                           {st === 'focus' ? '高亮' : st === 'context' ? '常规' : st === 'dim' ? '暗' : '隐'}
                         </button>
                       ))}
@@ -250,7 +196,6 @@ export const Inspector: React.FC = () => {
                 );
               })}
             </div>
-
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button type="button" onClick={duplicateScene} className="rounded-lg border border-white/10 bg-white/5 py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">复制分镜</button>
               <button type="button" onClick={deleteScene} className="rounded-lg border border-red-400/25 bg-red-500/10 py-1.5 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">删除分镜</button>
@@ -260,27 +205,65 @@ export const Inspector: React.FC = () => {
 
         {inspectorTab === 'element' && selectedNode && (
           <>
+            {selectedNode.type === 'subcanvas' && (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" onClick={() => enterSubCanvas(selectedNode.id)} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-white text-[#09090b] py-1.5 text-xs font-semibold hover:bg-zinc-200 cursor-pointer">
+                  <FolderInput size={13} /> 进入子画布
+                </button>
+                <button type="button" onClick={() => unpackSubCanvas(selectedNode.id)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
+                  <PackageOpen size={13} /> 拆包释放
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-col gap-1">
               <label className={labelCls}>节点形态 Type</label>
-              <select
-                className={inputCls}
-                value={selectedNode.type}
-                onChange={(e) => updateNode(selectedNode.id, { type: e.target.value as NodeType })}
-              >
-                {NODE_TYPES.map((t) => (
-                  <option key={t.key} value={t.key}>{t.label}</option>
-                ))}
+              <select className={inputCls} value={selectedNode.type} onChange={(e) => updateNode(selectedNode.id, { type: e.target.value as NodeType })}>
+                {NODE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
               </select>
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className={labelCls}>标题 Title（双击卡片可直接改字）</label>
+              <label className={labelCls}>标题 Title</label>
               <input className={inputCls} value={selectedNode.title} onChange={(e) => updateNode(selectedNode.id, { title: e.target.value })} />
             </div>
 
-            {selectedNode.type !== 'group' && selectedNode.type !== 'grid-group' && selectedNode.type !== 'pill' && (
+            {selectedNode.type === 'text' && (
               <div className="flex flex-col gap-1">
-                <label className={labelCls}>{selectedNode.type === 'note' ? '批注正文 Content' : '副标题 Subtitle'}</label>
+                <label className={labelCls}>字号 Font Size</label>
+                <div className="grid grid-cols-4 gap-1">
+                  {([13, 18, 26, 36] as const).map((fs) => (
+                    <button key={fs} type="button" onClick={() => updateNode(selectedNode.id, { fontSize: fs })} className={`py-1 rounded-md border text-[11px] cursor-pointer ${(selectedNode.fontSize ?? 18) === fs ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}>
+                      {fs}px
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedNode.type === 'image' && (
+              <>
+                <input ref={imgInputRef} type="file" accept="image/*" className="hidden" onChange={handleUploadImage} />
+                <button type="button" onClick={() => imgInputRef.current?.click()} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/8 py-2 text-xs text-white hover:bg-white/15 cursor-pointer">
+                  <Upload size={13} /> 上传本地图片（或 Ctrl+V 粘贴）
+                </button>
+                <div className="flex flex-col gap-1">
+                  <label className={labelCls}>图片 URL（支持 https 或 Base64）</label>
+                  <input className={inputCls} value={selectedNode.imageUrl?.startsWith('data:') ? '[已嵌入本地图片]' : (selectedNode.imageUrl ?? '')} placeholder="https://..." onChange={(e) => updateNode(selectedNode.id, { imageUrl: e.target.value })} />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(['cover', 'contain'] as const).map((fit) => (
+                    <button key={fit} type="button" onClick={() => updateNode(selectedNode.id, { imageFit: fit })} className={`py-1 rounded-md border text-[11px] cursor-pointer ${(selectedNode.imageFit ?? 'cover') === fit ? 'border-white bg-white/15 text-white' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}>
+                      {fit === 'cover' ? '铺满裁剪' : '完整适应'}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {selectedNode.type !== 'group' && selectedNode.type !== 'grid-group' && selectedNode.type !== 'pill' && selectedNode.type !== 'text' && selectedNode.type !== 'image' && (
+              <div className="flex flex-col gap-1">
+                <label className={labelCls}>{selectedNode.type === 'note' ? '批注正文' : '副标题 Subtitle'}</label>
                 {selectedNode.type === 'note' ? (
                   <textarea rows={3} className={inputCls} value={selectedNode.subtitle ?? ''} onChange={(e) => updateNode(selectedNode.id, { subtitle: e.target.value })} />
                 ) : (
@@ -289,78 +272,49 @@ export const Inspector: React.FC = () => {
               </div>
             )}
 
-            {selectedNode.type === 'card' && (
+            {(selectedNode.type === 'card' || selectedNode.type === 'database') && (
               <div className="flex flex-col gap-1">
                 <label className={labelCls}>右侧徽章 Badge</label>
-                <input className={inputCls} value={selectedNode.badge ?? ''} placeholder="如 Linux / 云端 Cloud" onChange={(e) => updateNode(selectedNode.id, { badge: e.target.value })} />
+                <input className={inputCls} value={selectedNode.badge ?? ''} placeholder="如 Linux / Storage" onChange={(e) => updateNode(selectedNode.id, { badge: e.target.value })} />
               </div>
             )}
 
-            {/* Border Style Picker */}
-            <div className="flex flex-col gap-1">
-              <label className={labelCls}>边框材质 Border Style</label>
-              <div className="grid grid-cols-5 gap-1">
-                {BORDER_STYLES.map((bs) => {
-                  const active = (selectedNode.borderStyle ?? (selectedNode.type === 'group' ? 'dashed' : 'solid')) === bs.key;
-                  return (
-                    <button
-                      key={bs.key}
-                      type="button"
-                      onClick={() => updateNode(selectedNode.id, { borderStyle: bs.key })}
-                      className={`py-1 rounded-md border text-[11px] cursor-pointer ${
-                        active ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      {bs.label}
-                    </button>
-                  );
-                })}
+            {selectedNode.type !== 'text' && (
+              <div className="flex flex-col gap-1">
+                <label className={labelCls}>边框材质 Border Style</label>
+                <div className="grid grid-cols-5 gap-1">
+                  {BORDER_STYLES.map((bs) => {
+                    const active = (selectedNode.borderStyle ?? (selectedNode.type === 'group' || selectedNode.type === 'note' ? 'dashed' : 'solid')) === bs.key;
+                    return (
+                      <button key={bs.key} type="button" onClick={() => updateNode(selectedNode.id, { borderStyle: bs.key })} className={`py-1 rounded-md border text-[11px] cursor-pointer ${active ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}>
+                        {bs.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Accent Color Swatches */}
             <div className="flex flex-col gap-1">
               <label className={labelCls}>主题色 Accent</label>
               <div className="grid grid-cols-6 gap-1.5">
-                {ACCENT_SWATCHES.map((sw) => {
-                  const active = (selectedNode.accent ?? 'neutral') === sw.key;
-                  return (
-                    <button
-                      key={sw.key}
-                      type="button"
-                      title={sw.label}
-                      onClick={() => updateNode(selectedNode.id, { accent: sw.key })}
-                      className={`h-7 rounded-md border flex items-center justify-center cursor-pointer ${
-                        active ? 'border-white bg-white/12' : 'border-white/10 bg-[#0b0b0e] hover:bg-white/5'
-                      }`}
-                    >
-                      <span className={`w-3 h-3 rounded-full ${sw.dot}`} />
-                    </button>
-                  );
-                })}
+                {ACCENT_SWATCHES.map((sw) => (
+                  <button key={sw.key} type="button" title={sw.label} onClick={() => updateNode(selectedNode.id, { accent: sw.key })} className={`h-7 rounded-md border flex items-center justify-center cursor-pointer ${(selectedNode.accent ?? 'neutral') === sw.key ? 'border-white bg-white/12' : 'border-white/10 bg-[#0b0b0e] hover:bg-white/5'}`}>
+                    <span className={`w-3 h-3 rounded-full ${sw.dot}`} />
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Status Indicator */}
             {(selectedNode.type === 'card' || selectedNode.type === 'database' || selectedNode.type === 'pill') && (
               <div className="flex flex-col gap-1">
                 <label className={labelCls}>运行状态灯 Status</label>
                 <div className="grid grid-cols-5 gap-1">
-                  {NODE_STATUSES.map((st) => {
-                    const active = (selectedNode.status ?? 'none') === st.key;
-                    return (
-                      <button
-                        key={st.key}
-                        type="button"
-                        onClick={() => updateNode(selectedNode.id, { status: st.key })}
-                        className={`py-1 rounded-md border text-[11px] cursor-pointer ${
-                          active ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    );
-                  })}
+                  {NODE_STATUSES.map((st) => (
+                    <button key={st.key} type="button" onClick={() => updateNode(selectedNode.id, { status: st.key })} className={`py-1 rounded-md border text-[11px] cursor-pointer ${(selectedNode.status ?? 'none') === st.key ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}>
+                      {st.label}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
@@ -372,43 +326,30 @@ export const Inspector: React.FC = () => {
                   <input type="number" min={1} max={12} className={inputCls} value={selectedNode.cols ?? 3} onChange={(e) => updateNode(selectedNode.id, { cols: Math.max(1, Math.min(12, Number(e.target.value) || 3)) })} />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className={labelCls}>子卡片（每行：标题 | 副标题 | 图标名）</label>
-                  <textarea
-                    rows={5}
-                    className={inputCls}
-                    value={(selectedNode.items ?? []).map((it) => `${it.title} | ${it.sub ?? ''} | ${it.icon ?? 'layers'}`).join('\n')}
-                    onChange={(e) => {
-                      const items = e.target.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-                        const [t, s, ic] = l.split('|').map((x) => x.trim());
-                        return { title: t || 'Item', sub: s || '', icon: ic || 'layers' };
-                      });
-                      updateNode(selectedNode.id, { items });
-                    }}
-                  />
+                  <label className={labelCls}>子卡片（标题 | 副标题 | 图标名）</label>
+                  <textarea rows={5} className={inputCls} value={(selectedNode.items ?? []).map((it) => `${it.title} | ${it.sub ?? ''} | ${it.icon ?? 'layers'}`).join('\n')} onChange={(e) => {
+                    const items = e.target.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+                      const [t, s, ic] = l.split('|').map((x) => x.trim());
+                      return { title: t || 'Item', sub: s || '', icon: ic || 'layers' };
+                    });
+                    updateNode(selectedNode.id, { items });
+                  }} />
                 </div>
               </>
             )}
 
-            <div className="flex flex-col gap-1">
-              <label className={labelCls}>图标库 Icons ({AVAILABLE_ICONS.length})</label>
-              <div className="grid grid-cols-6 gap-1 max-h-40 overflow-y-auto pr-0.5">
-                {AVAILABLE_ICONS.map((ic) => (
-                  <button
-                    key={ic}
-                    type="button"
-                    title={ic}
-                    onClick={() => updateNode(selectedNode.id, { icon: ic })}
-                    className={`h-8 rounded-md border flex items-center justify-center cursor-pointer ${
-                      selectedNode.icon === ic
-                        ? 'border-sky-400 bg-sky-500/20 text-white'
-                        : 'border-white/8 bg-[#0b0b0e] text-zinc-400 hover:bg-white/5'
-                    }`}
-                  >
-                    <FlowIcon name={ic} size={15} />
-                  </button>
-                ))}
+            {selectedNode.type !== 'text' && selectedNode.type !== 'image' && (
+              <div className="flex flex-col gap-1">
+                <label className={labelCls}>图标库 Icons ({AVAILABLE_ICONS.length})</label>
+                <div className="grid grid-cols-6 gap-1 max-h-36 overflow-y-auto pr-0.5">
+                  {AVAILABLE_ICONS.map((ic) => (
+                    <button key={ic} type="button" title={ic} onClick={() => updateNode(selectedNode.id, { icon: ic })} className={`h-8 rounded-md border flex items-center justify-center cursor-pointer ${selectedNode.icon === ic ? 'border-sky-400 bg-sky-500/20 text-white' : 'border-white/8 bg-[#0b0b0e] text-zinc-400 hover:bg-white/5'}`}>
+                      <FlowIcon name={ic} size={15} />
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="grid grid-cols-4 gap-1.5">
               {(['x', 'y', 'w', 'h'] as const).map((k) => (
@@ -419,11 +360,7 @@ export const Inspector: React.FC = () => {
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => deleteNode(selectedNode.id)}
-              className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer"
-            >
+            <button type="button" onClick={() => deleteNode(selectedNode.id)} className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">
               <Trash2 size={13} /> 删除该节点
             </button>
           </>
@@ -437,17 +374,20 @@ export const Inspector: React.FC = () => {
             </div>
 
             <div className="flex flex-col gap-1">
+              <label className={labelCls}>快捷连线预设</label>
+              <div className="grid grid-cols-2 gap-1">
+                <button type="button" onClick={() => updateEdge(selectedEdge.id, { curve: 'orthogonal', strokeStyle: 'solid', dashed: false, markerStart: 'dot', markerEnd: 'dot', pulse: true })} className="py-1 rounded-md border border-white/10 bg-white/5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer">原版光点流</button>
+                <button type="button" onClick={() => updateEdge(selectedEdge.id, { curve: 'orthogonal', strokeStyle: 'solid', dashed: false, markerStart: 'dot', markerEnd: 'arrow', pulse: true })} className="py-1 rounded-md border border-white/10 bg-white/5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer">单向箭头</button>
+                <button type="button" onClick={() => updateEdge(selectedEdge.id, { curve: 'bezier', strokeStyle: 'solid', dashed: false, markerStart: 'arrow', markerEnd: 'arrow', pulse: true })} className="py-1 rounded-md border border-white/10 bg-white/5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer">双向曲线</button>
+                <button type="button" onClick={() => updateEdge(selectedEdge.id, { curve: 'orthogonal', strokeStyle: 'animated-dash', dashed: true, markerStart: 'none', markerEnd: 'arrow', pulse: false })} className="py-1 rounded-md border border-white/10 bg-white/5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer">流动虚线依赖</button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1">
               <label className={labelCls}>路径线型 Curve</label>
-              <div className="grid grid-cols-3 gap-1">
-                {([['orthogonal', '正交折线'], ['bezier', '贝塞尔曲线'], ['straight', '直线']] as [EdgeCurve, string][]).map(([c, label]) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => updateEdge(selectedEdge.id, { curve: c })}
-                    className={`py-1.5 rounded-md border text-[11px] cursor-pointer ${
-                      (selectedEdge.curve ?? 'orthogonal') === c ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'
-                    }`}
-                  >
+              <div className="grid grid-cols-4 gap-1">
+                {([['orthogonal', '圆角'], ['step', '直角'], ['bezier', '曲线'], ['straight', '直线']] as [EdgeCurve, string][]).map(([c, label]) => (
+                  <button key={c} type="button" onClick={() => updateEdge(selectedEdge.id, { curve: c })} className={`py-1.5 rounded-md border text-[11px] cursor-pointer ${(selectedEdge.curve ?? 'orthogonal') === c ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}>
                     {label}
                   </button>
                 ))}
@@ -460,14 +400,7 @@ export const Inspector: React.FC = () => {
                 {([['solid', '实线'], ['dashed', '虚线'], ['dotted', '点线'], ['animated-dash', '流动']] as [EdgeStrokeStyle, string][]).map(([st, label]) => {
                   const cur = selectedEdge.strokeStyle ?? (selectedEdge.dashed ? 'dashed' : 'solid');
                   return (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => updateEdge(selectedEdge.id, { strokeStyle: st, dashed: st === 'dashed' })}
-                      className={`py-1.5 rounded-md border text-[11px] cursor-pointer ${
-                        cur === st ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'
-                      }`}
-                    >
+                    <button key={st} type="button" onClick={() => updateEdge(selectedEdge.id, { strokeStyle: st, dashed: st === 'dashed' })} className={`py-1.5 rounded-md border text-[11px] cursor-pointer ${cur === st ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}>
                       {label}
                     </button>
                   );
@@ -499,22 +432,11 @@ export const Inspector: React.FC = () => {
             <div className="flex flex-col gap-1">
               <label className={labelCls}>连线与光点颜色</label>
               <div className="grid grid-cols-6 gap-1.5">
-                {ACCENT_SWATCHES.map((sw) => {
-                  const active = (selectedEdge.color ?? 'neutral') === sw.key;
-                  return (
-                    <button
-                      key={sw.key}
-                      type="button"
-                      title={sw.label}
-                      onClick={() => updateEdge(selectedEdge.id, { color: sw.key })}
-                      className={`h-7 rounded-md border flex items-center justify-center cursor-pointer ${
-                        active ? 'border-white bg-white/12' : 'border-white/10 bg-[#0b0b0e] hover:bg-white/5'
-                      }`}
-                    >
-                      <span className={`w-3 h-3 rounded-full ${sw.dot}`} />
-                    </button>
-                  );
-                })}
+                {ACCENT_SWATCHES.map((sw) => (
+                  <button key={sw.key} type="button" title={sw.label} onClick={() => updateEdge(selectedEdge.id, { color: sw.key })} className={`h-7 rounded-md border flex items-center justify-center cursor-pointer ${(selectedEdge.color ?? 'neutral') === sw.key ? 'border-white bg-white/12' : 'border-white/10 bg-[#0b0b0e] hover:bg-white/5'}`}>
+                    <span className={`w-3 h-3 rounded-full ${sw.dot}`} />
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -533,8 +455,8 @@ export const Inspector: React.FC = () => {
               </div>
               <div className="flex flex-col gap-1">
                 <label className={labelCls}>线宽</label>
-                <select className={inputCls} value={String(selectedEdge.strokeWidth ?? 1.35)} onChange={(e) => updateEdge(selectedEdge.id, { strokeWidth: Number(e.target.value) })}>
-                  <option value="1.35">细</option>
+                <select className={inputCls} value={String(selectedEdge.strokeWidth ?? 1.3)} onChange={(e) => updateEdge(selectedEdge.id, { strokeWidth: Number(e.target.value) })}>
+                  <option value="1.3">细</option>
                   <option value="2">中</option>
                   <option value="3">粗</option>
                 </select>
@@ -546,11 +468,7 @@ export const Inspector: React.FC = () => {
               沿路径流动光点脉冲
             </label>
 
-            <button
-              type="button"
-              onClick={() => deleteEdge(selectedEdge.id)}
-              className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer"
-            >
+            <button type="button" onClick={() => deleteEdge(selectedEdge.id)} className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">
               <Trash2 size={13} /> 删除该连线
             </button>
           </>
@@ -558,9 +476,11 @@ export const Inspector: React.FC = () => {
 
         {inspectorTab === 'element' && !selectedNode && !selectedEdge && (
           <div className="text-xs text-zinc-400 leading-relaxed space-y-2">
-            <div><strong className="text-zinc-100">左侧素材栏</strong>：一键添加卡片、菱形判断、数据库圆柱、胶囊起止、批注与分组。</div>
-            <div><strong className="text-zinc-100">双击元素</strong>：直接在画布原地改字。</div>
-            <div><strong className="text-zinc-100">悬停边缘圆点拖拽</strong>：直接拖出连线，选中后可切换折线/曲线/箭头/流动虚线。</div>
+            <div><strong className="text-zinc-100">H / 按住空格</strong>：切换抓手拖动无限画布；<strong className="text-zinc-100">V</strong> 切回选择。</div>
+            <div><strong className="text-zinc-100">鼠标滚轮</strong>：直接以指针为中心无级缩放；<strong className="text-zinc-100">F</strong> 重置视角。</div>
+            <div><strong className="text-zinc-100">数字键 1–9 / 0</strong>：一键插入对应素材节点。</div>
+            <div><strong className="text-zinc-100">框选 → 封装为子画布</strong>：装入模块盒，双击钻取进入，<strong className="text-zinc-100">Alt+←</strong> 返回上级。</div>
+            <div><strong className="text-zinc-100">Ctrl + V</strong>：直接粘贴剪贴板截图作为图片节点。</div>
           </div>
         )}
       </div>

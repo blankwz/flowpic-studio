@@ -10,6 +10,9 @@ export function getDefaultNodeSize(node: FlowNode): { w: number; h: number } {
   if (node.type === 'database') return { w: node.w ?? 260, h: node.h ?? 66 };
   if (node.type === 'pill') return { w: node.w ?? 188, h: node.h ?? 42 };
   if (node.type === 'note') return { w: node.w ?? 256, h: node.h ?? 84 };
+  if (node.type === 'text') return { w: node.w ?? 220, h: node.h ?? 40 };
+  if (node.type === 'image') return { w: node.w ?? 280, h: node.h ?? 180 };
+  if (node.type === 'subcanvas') return { w: node.w ?? 276, h: node.h ?? 74 };
   if (node.type === 'grid-group') {
     const count = node.items?.length ?? 3;
     const cols = node.cols ?? Math.min(count, 4);
@@ -107,7 +110,7 @@ export function resolveEffectiveNode(node: FlowNode, scene: FlowScene): Effectiv
     subtitle: ov?.subtitle ?? node.subtitle,
     icon: ov?.icon ?? node.icon ?? 'layers',
     accent: node.accent ?? 'neutral',
-    borderStyle: node.borderStyle ?? (node.type === 'group' ? 'dashed' : 'solid'),
+    borderStyle: node.borderStyle ?? (node.type === 'group' || node.type === 'note' ? 'dashed' : 'solid'),
     status: node.status ?? 'none',
     badge: node.badge,
     badgeIcon: node.badgeIcon,
@@ -117,6 +120,10 @@ export function resolveEffectiveNode(node: FlowNode, scene: FlowScene): Effectiv
     h: ov?.h ?? node.h ?? defaults.h,
     cols: ov?.cols ?? node.cols,
     items: node.items,
+    imageUrl: node.imageUrl,
+    imageFit: node.imageFit ?? 'cover',
+    fontSize: node.fontSize ?? 18,
+    subDoc: node.subDoc,
     variant: ov?.variant ?? 'default',
     vis,
   };
@@ -145,7 +152,7 @@ export function resolveSceneCamera(nodes: EffectiveNode[], scene: FlowScene): { 
 
   const boxW = Math.max(200, maxX - minX);
   const boxH = Math.max(120, maxY - minY);
-  const scale = Math.min(1.22, Math.max(0.75, Math.min((STAGE_W - 140) / boxW, (STAGE_H - 120) / boxH)));
+  const scale = Math.min(1.22, Math.max(0.55, Math.min((STAGE_W - 140) / boxW, (STAGE_H - 120) / boxH)));
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
   const tx = (STAGE_W / 2 - cx) * scale;

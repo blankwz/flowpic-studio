@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Maximize2, Minus, Plus } from 'lucide-react';
+import { ArrowUpRight, Hand, Image as ImageIcon, Maximize2, Minus, MousePointer2, Plus } from 'lucide-react';
 import { STAGE_H, STAGE_W, resolveEffectiveNode, resolveSceneCamera } from '../engine/layout';
 import { buildEdgePath, getPortCoord, type Point } from '../engine/router';
 import { useFlowStore } from '../store/useFlowStore';
@@ -14,7 +14,6 @@ const MORPH_TRANSITION = {
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
-// Restrained, architectural obsidian palette matching Personal Agent Stack
 const ACCENT_HEX: Record<NodeAccent, { border: string; focus: string; glow: string; edge: string; edgeActive: string; pulse: string }> = {
   neutral: { border: 'rgba(255,255,255,0.10)', focus: 'rgba(255,255,255,0.88)', glow: 'rgba(255,255,255,0.14)', edge: 'rgba(255,255,255,0.20)', edgeActive: 'rgba(255,255,255,0.48)', pulse: '#f4f4f5' },
   sky: { border: 'rgba(125,211,252,0.20)', focus: 'rgba(125,211,252,0.78)', glow: 'rgba(56,189,248,0.18)', edge: 'rgba(125,211,252,0.28)', edgeActive: 'rgba(125,211,252,0.72)', pulse: '#7dd3fc' },
@@ -56,6 +55,7 @@ function getFrameInlineStyle(accent: NodeAccent, borderStyle: BorderStyle, isFoc
 
 interface StageProps {
   stageRef: React.RefObject<HTMLDivElement | null>;
+  spacePanActive: boolean;
 }
 
 interface WireDraft {
@@ -78,16 +78,24 @@ interface MarqueeBox {
   y2: number;
 }
 
-export const Stage: React.FC<StageProps> = ({ stageRef }) => {
+export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
   const {
     doc,
     sceneIdx,
     mode,
+    activeTool,
+    panX,
+    panY,
+    zoom,
     selectedType,
     selectedId,
     selectedNodeIds,
     connectMode,
     connectSourceId,
+    setViewport,
+    resetViewport,
+    setActiveTool,
+    enterSubCanvas,
     select,
     toggleSelectNode,
     setSelectedNodeIds,
@@ -100,9 +108,9 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const justFinishedMarqueeRef = useRef(false);
-  const [stageScale, setStageScale] = useState(1);
-  const [editZoom, setEditZoom] = useState(1);
+  const justFinishedDragRef = useRef(false);
+  const [baseScale, setBaseScale] = useState(1);
+  const [isPanning, setIsPanning] = useState(false);
   const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [inlineTitle, setInlineTitle] = useState('');
@@ -113,6 +121,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
+  const isHandMode = activeTool === 'hand' || spacePanActive;
 
   useEffect(() => {
     const update = () => {
@@ -121,7 +130,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
       const r = el.getBoundingClientRect();
       const availW = Math.max(320, r.width - 28);
       const availH = Math.max(260, r.height - 120);
-      setStageScale(Math.min(availW / STAGE_W, availH / STAGE_H, 1.18));
+      setBaseScale(Math.min(availW / STAGE_W, availH / STAGE_H, 1.18));
     };
     update();
     const ro = new ResizeObserver(update);
@@ -129,7 +138,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     return () => ro.disconnect();
   }, [mode]);
 
-  const effectiveScale = mode === 'edit' ? stageScale * editZoom : stageScale;
+  const effectiveScale = baseScale * zoom;
 
   const effectiveNodes = useMemo(
     () => doc.nodes.map((n) => resolveEffectiveNode(n, scene)),
@@ -206,9 +215,57 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     };
   };
 
-  const startMarquee = (e: React.PointerEvent) => {
-    if (mode !== 'edit' || e.button !== 0 || connectMode) return;
+  // Infinite Canvas Wheel Zoom (centered around cursor!)
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const rect = vp.getBoundingClientRect();
+    const cursorX = e.clientX - rect.left - rect.width / 2;
+    const cursorY = e.clientY - rect.top - rect.height / 2;
+
+    const factor = e.deltaY < 0 ? 1.09 : 0.92;
+    const nextZoom = Math.max(0.2, Math.min(3.0, Number((zoom * factor).toFixed(3))));
+    const ratio = nextZoom / zoom;
+    const nextPanX = cursorX - (cursorX - panX) * ratio;
+    const nextPanY = cursorY - (cursorY - panY) * ratio;
+    setViewport(nextPanX, nextPanY, nextZoom);
+  };
+
+  // Infinite Canvas Panning (Hand tool, Spacebar hold, or Middle-Mouse button) OR Marquee Selection
+  const handleViewportPointerDown = (e: React.PointerEvent) => {
     setContextMenu(null);
+
+    // Middle mouse button OR Hand mode => pan infinite canvas!
+    if (e.button === 1 || (e.button === 0 && isHandMode)) {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origPanX = panX;
+      const origPanY = panY;
+      setIsPanning(true);
+
+      const onMove = (ev: PointerEvent) => {
+        setViewport(origPanX + (ev.clientX - startX), origPanY + (ev.clientY - startY), zoom);
+      };
+
+      const onUp = () => {
+        setIsPanning(false);
+        justFinishedDragRef.current = true;
+        setTimeout(() => { justFinishedDragRef.current = false; }, 50);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      return;
+    }
+
+    // Marquee selection on empty canvas in Edit + Select mode
+    if (mode !== 'edit' || e.button !== 0 || connectMode) return;
     const startPt = clientToStage(e.clientX, e.clientY);
     let active = false;
 
@@ -230,8 +287,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
           .filter((n) => n.vis !== 'hidden' && n.type !== 'group' && n.x + n.w >= minX && n.x <= maxX && n.y + n.h >= minY && n.y <= maxY)
           .map((n) => n.id);
         setSelectedNodeIds(hitIds);
-        justFinishedMarqueeRef.current = true;
-        setTimeout(() => { justFinishedMarqueeRef.current = false; }, 50);
+        justFinishedDragRef.current = true;
+        setTimeout(() => { justFinishedDragRef.current = false; }, 50);
       }
       setMarquee(null);
       window.removeEventListener('pointermove', onMove);
@@ -245,7 +302,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
   };
 
   const startPortWire = (e: React.PointerEvent, node: EffectiveNode, port: PortSide) => {
-    if (mode !== 'edit' || e.button !== 0) return;
+    if (mode !== 'edit' || isHandMode || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     setContextMenu(null);
@@ -294,6 +351,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
   };
 
   const startNodeInteraction = (e: React.PointerEvent, node: EffectiveNode, isResize: boolean) => {
+    if (isHandMode) return; // Let Hand tool pan the infinite canvas even when pointer starts on a node!
     if (mode !== 'edit' || e.button !== 0 || editingNodeId === node.id) return;
     e.stopPropagation();
     setContextMenu(null);
@@ -339,8 +397,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
         const orig = origRects.get(node.id);
         if (!orig) return;
         moveOrResizeNode(node.id, {
-          w: Math.max(96, Math.round((orig.w + dx) / 8) * 8),
-          h: Math.max(40, Math.round((orig.h + dy) / 8) * 8),
+          w: Math.max(80, Math.round((orig.w + dx) / 8) * 8),
+          h: Math.max(32, Math.round((orig.h + dy) / 8) * 8),
         });
       } else if (activeIds.length > 1) {
         const snapDx = Math.round(dx / 8) * 8;
@@ -364,20 +422,10 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
         for (const o of others) {
           const oCx = o.x + o.w / 2;
           const oCy = o.y + o.h / 2;
-          if (Math.abs(myCx - oCx) <= 7) {
-            nx = Math.round(oCx - orig.w / 2);
-            snapX = oCx;
-          } else if (Math.abs(nx - o.x) <= 7) {
-            nx = o.x;
-            snapX = o.x;
-          }
-          if (Math.abs(myCy - oCy) <= 7) {
-            ny = Math.round(oCy - orig.h / 2);
-            snapY = oCy;
-          } else if (Math.abs(ny - o.y) <= 7) {
-            ny = o.y;
-            snapY = o.y;
-          }
+          if (Math.abs(myCx - oCx) <= 7) { nx = Math.round(oCx - orig.w / 2); snapX = oCx; }
+          else if (Math.abs(nx - o.x) <= 7) { nx = o.x; snapX = o.x; }
+          if (Math.abs(myCy - oCy) <= 7) { ny = Math.round(oCy - orig.h / 2); snapY = oCy; }
+          else if (Math.abs(ny - o.y) <= 7) { ny = o.y; snapY = o.y; }
         }
 
         setGuides({ x: snapX, y: snapY });
@@ -437,35 +485,35 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     </div>
   );
 
+  // Seamless infinite dot-grid tied to panX, panY, zoom
+  const dotSpacing = Math.max(10, 24 * zoom);
+  const gridStyle: React.CSSProperties = {
+    backgroundColor: '#09090b',
+    backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px)',
+    backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
+    backgroundPosition: `${panX}px ${panY}px`,
+  };
+
   return (
     <section
       ref={viewportRef}
-      onPointerDown={startMarquee}
-      onWheel={(e) => {
-        if (mode === 'edit' && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          const delta = e.deltaY < 0 ? 0.1 : -0.1;
-          setEditZoom((z) => Math.max(0.55, Math.min(1.75, Number((z + delta).toFixed(2)))));
-        }
-      }}
+      style={gridStyle}
+      onPointerDown={handleViewportPointerDown}
+      onWheel={handleWheel}
       onClick={() => {
-        if (justFinishedMarqueeRef.current) return;
+        if (justFinishedDragRef.current) return;
         setContextMenu(null);
         if (editingNodeId) commitInlineEdit();
-        if (mode === 'edit') select(null, null);
+        if (mode === 'edit' && !isHandMode) select(null, null);
       }}
       onContextMenu={(e) => {
         e.preventDefault();
         const pt = clientToStage(e.clientX, e.clientY);
-        setContextMenu({
-          kind: 'canvas',
-          clientX: e.clientX,
-          clientY: e.clientY,
-          stageX: Math.max(40, Math.min(STAGE_W - 40, pt.x)),
-          stageY: Math.max(40, Math.min(STAGE_H - 40, pt.y)),
-        });
+        setContextMenu({ kind: 'canvas', clientX: e.clientX, clientY: e.clientY, stageX: pt.x, stageY: pt.y });
       }}
-      className="relative flex-1 overflow-hidden flex items-center justify-center select-none"
+      className={`relative flex-1 overflow-hidden flex items-center justify-center select-none ${
+        isHandMode ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
+      }`}
     >
       <BatchToolbar />
 
@@ -477,11 +525,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
 
       <div
         ref={stageRef}
-        className="relative origin-center transition-transform duration-200"
+        className="relative origin-center"
         style={{
           width: STAGE_W,
           height: STAGE_H,
-          transform: `translateY(-28px) scale(${effectiveScale.toFixed(4)})`,
+          transform: `translate(${panX.toFixed(1)}px, ${(panY - 24).toFixed(1)}px) scale(${effectiveScale.toFixed(4)})`,
         }}
       >
         <motion.div
@@ -489,7 +537,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
           animate={{ x: camera.tx, y: camera.ty, scale: camera.scale }}
           transition={MORPH_TRANSITION}
         >
-          {/* SVG Edges + Snap Guides + Marquee Box + Live Wire */}
+          {/* Infinite SVG Layer (overflow-visible allows coordinates anywhere in -inf..+inf) */}
           <svg
             ref={svgRef}
             viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
@@ -504,7 +552,6 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                 </feMerge>
               </filter>
 
-              {/* Refined Linear-style thin open-chevron arrows & crisp diamonds */}
               {(Object.keys(ACCENT_HEX) as NodeAccent[]).map((colorKey) => {
                 const stroke = ACCENT_HEX[colorKey].pulse;
                 return (
@@ -521,10 +568,10 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
             </defs>
 
             {guides.x !== null && (
-              <line x1={guides.x} y1={0} x2={guides.x} y2={STAGE_H} stroke="rgba(56,189,248,0.55)" strokeWidth={1} strokeDasharray="4 4" />
+              <line x1={guides.x} y1={-4000} x2={guides.x} y2={4000} stroke="rgba(56,189,248,0.55)" strokeWidth={1} strokeDasharray="4 4" />
             )}
             {guides.y !== null && (
-              <line x1={0} y1={guides.y} x2={STAGE_W} y2={guides.y} stroke="rgba(56,189,248,0.55)" strokeWidth={1} strokeDasharray="4 4" />
+              <line x1={-4000} y1={guides.y} x2={4000} y2={guides.y} stroke="rgba(56,189,248,0.55)" strokeWidth={1} strokeDasharray="4 4" />
             )}
 
             {renderedEdges.map(({ edge, idx, p1, p2, d, lx, ly, isDim, isFocus }) => {
@@ -561,7 +608,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     fill="none"
                     stroke="transparent"
                     strokeWidth={14}
-                    className="pointer-events-auto cursor-pointer"
+                    className={isHandMode ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'}
                     onClick={(e) => {
                       e.stopPropagation();
                       setContextMenu(null);
@@ -597,13 +644,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
 
             {wireDraft && (
               <g>
-                <path
-                  d={buildEdgePath(wireDraft.startPt, wireDraft.curPt, wireDraft.fromPort, 'top', 'orthogonal')}
-                  fill="none"
-                  stroke="#7dd3fc"
-                  strokeWidth={1.6}
-                  strokeDasharray="5 4"
-                />
+                <path d={buildEdgePath(wireDraft.startPt, wireDraft.curPt, wireDraft.fromPort, 'top', 'orthogonal')} fill="none" stroke="#7dd3fc" strokeWidth={1.6} strokeDasharray="5 4" />
                 <circle cx={wireDraft.curPt.x} cy={wireDraft.curPt.y} r={3.5} fill="#7dd3fc" />
               </g>
             )}
@@ -661,12 +702,18 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                   transition={isDragging ? { duration: 0 } : MORPH_TRANSITION}
                   onPointerDown={(e) => startNodeInteraction(e, node, false)}
                   onClick={(e) => {
+                    if (isHandMode) return;
                     e.stopPropagation();
                     setContextMenu(null);
                   }}
                   onDoubleClick={(e) => {
-                    if (mode !== 'edit') return;
+                    if (isHandMode) return;
                     e.stopPropagation();
+                    if (node.type === 'subcanvas' || node.subDoc) {
+                      enterSubCanvas(node.id);
+                      return;
+                    }
+                    if (mode !== 'edit') return;
                     setEditingNodeId(node.id);
                     setInlineTitle(node.title);
                     setInlineSub(node.subtitle ?? '');
@@ -678,14 +725,22 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     setContextMenu({ kind: 'node', clientX: e.clientX, clientY: e.clientY, nodeId: node.id });
                   }}
                   className={[
-                    'group/node absolute pointer-events-auto',
-                    node.vis === 'hidden' ? 'pointer-events-none' : '',
-                    mode === 'edit' ? (connectMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing') : '',
+                    'group/node absolute',
+                    node.vis === 'hidden' ? 'pointer-events-none' : 'pointer-events-auto',
+                    isHandMode
+                      ? 'cursor-grab'
+                      : node.type === 'subcanvas'
+                        ? 'cursor-pointer'
+                        : mode === 'edit'
+                          ? connectMode
+                            ? 'cursor-crosshair'
+                            : 'cursor-grab active:cursor-grabbing'
+                          : '',
                     node.type === 'group' ? 'z-0' : node.type === 'grid-group' ? 'z-10' : 'z-20',
                     baseRing,
                   ].join(' ')}
                 >
-                  {/* 1. Group Container */}
+                  {/* 1. Group */}
                   {node.type === 'group' && (
                     <div style={frameStyle} className={`w-full h-full rounded-2xl transition-colors duration-300 ${isFocus ? 'bg-white/[0.022]' : 'bg-white/[0.01]'}`}>
                       <div className={`absolute -top-3 left-5 inline-flex items-center gap-1.5 rounded bg-[#09090b] px-2 py-0.5 text-[11.5px] whitespace-nowrap ${isFocus ? 'text-zinc-200' : 'text-zinc-400'}`}>
@@ -695,7 +750,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </div>
                   )}
 
-                  {/* 2. Grid Container */}
+                  {/* 2. Grid Group */}
                   {node.type === 'grid-group' && (
                     <div style={frameStyle} className={`w-full h-full rounded-[14px] flex flex-col overflow-hidden transition-all duration-300 ${node.variant === 'compact' ? 'justify-center px-4' : 'p-2.5 gap-2.5'} ${isFocus ? 'bg-[#121216]/95' : 'bg-[#101014]/88'}`}>
                       <div className="flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-zinc-200 shrink-0">
@@ -722,106 +777,58 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </div>
                   )}
 
-                  {/* 3. Decision / Branch Node — Unified Obsidian Architectural Card with Rotated Diamond Badge */}
+                  {/* 3. Decision / Branch */}
                   {node.type === 'decision' && (
-                    <div
-                      style={frameStyle}
-                      className={`w-full h-full rounded-[13px] px-4 flex items-center justify-between gap-3 transition-all duration-300 ${
-                        isFocus ? 'bg-[#17171d]' : 'bg-[#131316]'
-                      }`}
-                    >
+                    <div style={frameStyle} className={`w-full h-full rounded-[13px] px-4 flex items-center justify-between gap-3 transition-all duration-300 ${isFocus ? 'bg-[#17171d]' : 'bg-[#131316]'}`}>
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="w-7 h-7 rounded-md border border-white/15 bg-white/[0.04] rotate-45 flex items-center justify-center shrink-0 ml-0.5">
-                          <div className="-rotate-45">
-                            <FlowIcon name={node.icon || 'git-branch'} size={13} />
-                          </div>
+                          <div className="-rotate-45"><FlowIcon name={node.icon || 'git-branch'} size={13} /></div>
                         </div>
-                        {isInlineEditing ? (
-                          renderInlineInputs(false)
-                        ) : (
+                        {isInlineEditing ? renderInlineInputs(false) : (
                           <div className="flex flex-col min-w-0">
                             <div className="text-[13px] font-semibold text-zinc-100 truncate leading-tight">{node.title}</div>
-                            {node.subtitle && (
-                              <div className="text-[10.5px] text-zinc-400 truncate mt-0.5 leading-tight">{node.subtitle}</div>
-                            )}
+                            {node.subtitle && <div className="text-[10.5px] text-zinc-400 truncate mt-0.5 leading-tight">{node.subtitle}</div>}
                           </div>
                         )}
                       </div>
-                      {!isInlineEditing && (
-                        <span className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium tracking-wider uppercase text-zinc-400 shrink-0">
-                          IF
-                        </span>
-                      )}
+                      {!isInlineEditing && <span className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium tracking-wider uppercase text-zinc-400 shrink-0">IF</span>}
                     </div>
                   )}
 
-                  {/* 4. Database / Storage Node — Sleek Stacked-Plate Obsidian Card (Zero Clunky Visio Ellipses!) */}
+                  {/* 4. Database / Storage */}
                   {node.type === 'database' && (
                     <div className="relative w-full h-full">
-                      {/* Subtle stacked bottom plate suggesting persistent storage */}
-                      <div
-                        className="absolute inset-x-2 -bottom-1.5 h-3 rounded-b-[11px] border border-t-0 bg-[#0e0e11]"
-                        style={{ borderColor: isFocus ? pal.focus : pal.border }}
-                      />
-                      <div
-                        style={frameStyle}
-                        className={`relative z-10 w-full h-full rounded-[13px] px-4 flex items-center justify-between gap-3 transition-all duration-300 ${
-                          isFocus ? 'bg-[#17171d]' : 'bg-[#131316]'
-                        }`}
-                      >
+                      <div className="absolute inset-x-2 -bottom-1.5 h-3 rounded-b-[11px] border border-t-0 bg-[#0e0e11]" style={{ borderColor: isFocus ? pal.focus : pal.border }} />
+                      <div style={frameStyle} className={`relative z-10 w-full h-full rounded-[13px] px-4 flex items-center justify-between gap-3 transition-all duration-300 ${isFocus ? 'bg-[#17171d]' : 'bg-[#131316]'}`}>
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div className="relative w-8 h-8 rounded-lg border border-white/10 bg-white/[0.035] flex items-center justify-center shrink-0">
                             <FlowIcon name={node.icon || 'database'} size={17} />
-                            {node.status !== 'none' && (
-                              <span className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[#131316] ${STATUS_DOT_CLS[node.status]}`} />
-                            )}
+                            {node.status !== 'none' && <span className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[#131316] ${STATUS_DOT_CLS[node.status]}`} />}
                           </div>
-                          {isInlineEditing ? (
-                            renderInlineInputs(false)
-                          ) : (
+                          {isInlineEditing ? renderInlineInputs(false) : (
                             <div className="flex flex-col min-w-0">
                               <div className="text-[13.5px] font-semibold text-zinc-100 truncate leading-tight">{node.title}</div>
-                              {node.subtitle && (
-                                <div className="text-[11px] text-zinc-400 truncate mt-0.5 leading-tight">{node.subtitle}</div>
-                              )}
+                              {node.subtitle && <div className="text-[11px] text-zinc-400 truncate mt-0.5 leading-tight">{node.subtitle}</div>}
                             </div>
                           )}
                         </div>
-                        {!isInlineEditing && (
-                          <span className="rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-zinc-400 shrink-0">
-                            {node.badge || 'Storage'}
-                          </span>
-                        )}
+                        {!isInlineEditing && <span className="rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-zinc-400 shrink-0">{node.badge || 'Storage'}</span>}
                       </div>
                     </div>
                   )}
 
-                  {/* 5. Pill Start/End/Trigger Node — Exact match to Video's Compact Pills */}
+                  {/* 5. Pill */}
                   {node.type === 'pill' && (
-                    <div
-                      style={frameStyle}
-                      className={`w-full h-full rounded-full px-4 flex items-center justify-center gap-2 transition-all duration-300 ${
-                        isFocus ? 'bg-[#17171d]' : 'bg-[#111115]'
-                      }`}
-                    >
+                    <div style={frameStyle} className={`w-full h-full rounded-full px-4 flex items-center justify-center gap-2 transition-all duration-300 ${isFocus ? 'bg-[#17171d]' : 'bg-[#111115]'}`}>
                       <FlowIcon name={node.icon || 'zap'} size={14} />
-                      {isInlineEditing ? (
-                        renderInlineInputs(true)
-                      ) : (
-                        <span className="text-[12.5px] font-medium text-zinc-100 truncate">{node.title}</span>
-                      )}
+                      {isInlineEditing ? renderInlineInputs(true) : <span className="text-[12.5px] font-medium text-zinc-100 truncate">{node.title}</span>}
                       {node.status !== 'none' && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT_CLS[node.status]}`} />}
                     </div>
                   )}
 
-                  {/* 6. Editorial Annotation Note Card — Subtle Frosted Obsidian Callout */}
+                  {/* 6. Note */}
                   {node.type === 'note' && (
-                    <div
-                      style={frameStyle}
-                      className={`w-full h-full rounded-[12px] px-3.5 py-2.5 flex flex-col gap-1 overflow-hidden transition-all duration-300 ${
-                        isFocus ? 'bg-[#15151a]/95' : 'bg-[#101014]/88'
-                      }`}
-                    >
+                    <div style={frameStyle} className={`w-full h-full rounded-[12px] px-3.5 py-2.5 flex flex-col gap-1 overflow-hidden transition-all duration-300 ${isFocus ? 'bg-[#15151a]/95' : 'bg-[#101014]/88'}`}>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-200 min-w-0">
                           <FlowIcon name={node.icon || 'file-text'} size={12} className="text-zinc-400" />
@@ -829,24 +836,82 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                         </div>
                         <span className="text-[9.5px] uppercase tracking-widest text-zinc-500 shrink-0">NOTE</span>
                       </div>
-                      {!isInlineEditing && node.subtitle && (
-                        <div className="text-[11px] text-zinc-400 leading-relaxed overflow-hidden">{node.subtitle}</div>
+                      {!isInlineEditing && node.subtitle && <div className="text-[11px] text-zinc-400 leading-relaxed overflow-hidden">{node.subtitle}</div>}
+                    </div>
+                  )}
+
+                  {/* 7. Pure Text Heading / Label */}
+                  {node.type === 'text' && (
+                    <div className={`w-full h-full px-2 flex items-center ${mode === 'edit' && isSelected ? 'rounded-lg bg-white/[0.03]' : ''}`}>
+                      {isInlineEditing ? (
+                        renderInlineInputs(true)
+                      ) : (
+                        <div
+                          style={{ fontSize: `${node.fontSize ?? 18}px`, color: pal.pulse }}
+                          className="font-semibold tracking-tight leading-snug truncate w-full"
+                        >
+                          {node.title}
+                        </div>
                       )}
                     </div>
                   )}
 
-                  {/* 7. Standard Card Node */}
+                  {/* 8. Image Node */}
+                  {node.type === 'image' && (
+                    <div style={frameStyle} className="w-full h-full rounded-[13px] bg-[#121216] overflow-hidden flex flex-col">
+                      <div className="flex-1 min-h-0 relative flex items-center justify-center bg-[#0c0c0f]">
+                        {node.imageUrl ? (
+                          <img
+                            src={node.imageUrl}
+                            alt={node.title}
+                            draggable={false}
+                            className={`w-full h-full ${node.imageFit === 'contain' ? 'object-contain' : 'object-cover'}`}
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center gap-1.5 text-zinc-500 px-4 text-center">
+                            <ImageIcon size={22} />
+                            <span className="text-[11px]">右侧上传图片或 Ctrl+V 粘贴截图</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="px-3 py-1.5 border-t border-white/[0.06] bg-[#131316] flex items-center justify-between gap-2 shrink-0">
+                        {isInlineEditing ? renderInlineInputs(true) : <span className="text-[11.5px] font-medium text-zinc-200 truncate">{node.title}</span>}
+                        <span className="text-[9.5px] uppercase tracking-wider text-zinc-500 shrink-0">IMG</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 9. Sub-Canvas Drill-Down Module Box (Double-click to Enter!) */}
+                  {node.type === 'subcanvas' && (
+                    <div className="relative w-full h-full">
+                      <div className="absolute inset-x-3 -top-1.5 h-2 rounded-t-[10px] border border-b-0 bg-[#111116]" style={{ borderColor: isFocus ? pal.focus : pal.border }} />
+                      <div
+                        style={frameStyle}
+                        className={`relative z-10 w-full h-full rounded-[13px] px-4 flex items-center justify-between gap-3 transition-all duration-300 ${
+                          isFocus ? 'bg-[#18181f]' : 'bg-[#131318]'
+                        } hover:bg-[#1a1a22]`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-8 h-8 rounded-lg border border-white/15 bg-white/[0.05] flex items-center justify-center shrink-0">
+                            <FlowIcon name={node.icon || 'box'} size={17} />
+                          </div>
+                          <div className="flex flex-col min-w-0">
+                            <div className="text-[13.5px] font-semibold text-zinc-100 truncate leading-tight">{node.title}</div>
+                            <div className="text-[10.5px] text-zinc-400 truncate mt-0.5 leading-tight">
+                              {node.subDoc ? `${node.subDoc.nodes.length} 节点 · 双击进入子画布` : (node.subtitle || '双击进入子画布')}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="w-6 h-6 rounded-md border border-white/10 bg-white/[0.05] flex items-center justify-center text-zinc-300 shrink-0 group-hover/node:bg-white group-hover/node:text-[#09090b] transition-colors">
+                          <ArrowUpRight size={13} />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 10. Standard Card */}
                   {node.type === 'card' && (
-                    <div
-                      style={frameStyle}
-                      className={`w-full h-full flex overflow-hidden transition-all duration-300 ${
-                        node.variant === 'compact'
-                          ? 'rounded-[10px] items-center justify-center px-3.5 bg-[#111114]'
-                          : node.variant === 'vertical'
-                            ? 'rounded-[13px] flex-col items-center justify-center text-center p-2.5 gap-1.5 bg-[#131316]'
-                            : 'rounded-[13px] items-center justify-between px-4 gap-3 bg-[#131316]'
-                      } ${isFocus ? 'bg-[#16161b]' : ''}`}
-                    >
+                    <div style={frameStyle} className={`w-full h-full flex overflow-hidden transition-all duration-300 ${node.variant === 'compact' ? 'rounded-[10px] items-center justify-center px-3.5 bg-[#111114]' : node.variant === 'vertical' ? 'rounded-[13px] flex-col items-center justify-center text-center p-2.5 gap-1.5 bg-[#131316]' : 'rounded-[13px] items-center justify-between px-4 gap-3 bg-[#131316]'} ${isFocus ? 'bg-[#16161b]' : ''}`}>
                       <div className={`flex items-center min-w-0 flex-1 ${node.variant === 'vertical' ? 'flex-col gap-1.5' : 'gap-3'}`}>
                         <div className="relative shrink-0">
                           <FlowIcon name={node.icon} size={node.variant === 'compact' ? 16 : 22} />
@@ -871,7 +936,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </div>
                   )}
 
-                  {mode === 'edit' && !isInlineEditing && node.type !== 'group' && (
+                  {/* Port Handles */}
+                  {mode === 'edit' && !isHandMode && !isInlineEditing && node.type !== 'group' && node.type !== 'text' && (
                     <>
                       {([
                         ['top', 'left-1/2 -top-1.5 -translate-x-1/2'],
@@ -890,7 +956,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </>
                   )}
 
-                  {mode === 'edit' && isSelected && selectedNodeIds.length <= 1 && !isInlineEditing && (
+                  {/* Resize Handle */}
+                  {mode === 'edit' && !isHandMode && isSelected && selectedNodeIds.length <= 1 && !isInlineEditing && (
                     <div
                       onPointerDown={(e) => startNodeInteraction(e, node, true)}
                       onClick={(e) => e.stopPropagation()}
@@ -904,14 +971,40 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
         </motion.div>
       </div>
 
-      {mode === 'edit' && (
-        <div onClick={(e) => e.stopPropagation()} className="absolute right-4 bottom-4 z-30 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#121216]/90 px-1.5 py-1 backdrop-blur-md text-[11px] text-zinc-300">
-          <button type="button" title="缩小" onClick={() => setEditZoom((z) => Math.max(0.55, Number((z - 0.1).toFixed(2))))} className="p-1 rounded hover:bg-white/10 cursor-pointer"><Minus size={12} /></button>
-          <span className="w-10 text-center tabular-nums">{Math.round(editZoom * 100)}%</span>
-          <button type="button" title="放大" onClick={() => setEditZoom((z) => Math.min(1.75, Number((z + 0.1).toFixed(2))))} className="p-1 rounded hover:bg-white/10 cursor-pointer"><Plus size={12} /></button>
-          <button type="button" title="重置缩放" onClick={() => setEditZoom(1)} className="p-1 rounded hover:bg-white/10 cursor-pointer"><Maximize2 size={12} /></button>
-        </div>
-      )}
+      {/* Bottom-Right Infinite Canvas Zoom & Hand/Select HUD */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="absolute right-4 bottom-4 z-30 inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#121216]/92 px-2 py-1 backdrop-blur-md text-[11px] text-zinc-300 shadow-lg"
+      >
+        <button
+          type="button"
+          title="选择工具 (V)"
+          onClick={() => setActiveTool('select')}
+          className={`p-1 rounded cursor-pointer ${!isHandMode ? 'bg-white/15 text-white' : 'hover:bg-white/10 text-zinc-400'}`}
+        >
+          <MousePointer2 size={12} />
+        </button>
+        <button
+          type="button"
+          title="抓手拖动画布 (H 或按住空格)"
+          onClick={() => setActiveTool(activeTool === 'hand' ? 'select' : 'hand')}
+          className={`p-1 rounded cursor-pointer ${isHandMode ? 'bg-white text-[#09090b]' : 'hover:bg-white/10 text-zinc-400'}`}
+        >
+          <Hand size={12} />
+        </button>
+        <div className="h-3.5 w-px bg-white/10 mx-0.5" />
+        <button type="button" title="缩小" onClick={() => setViewport(panX, panY, Number((zoom * 0.85).toFixed(2)))} className="p-1 rounded hover:bg-white/10 cursor-pointer">
+          <Minus size={12} />
+        </button>
+        <span className="w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
+        <button type="button" title="放大" onClick={() => setViewport(panX, panY, Number((zoom * 1.18).toFixed(2)))} className="p-1 rounded hover:bg-white/10 cursor-pointer">
+          <Plus size={12} />
+        </button>
+        <button type="button" title="重置无限画布视角 (F)" onClick={resetViewport} className="p-1 rounded hover:bg-white/10 cursor-pointer">
+          <Maximize2 size={12} />
+        </button>
+      </div>
 
       <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
     </section>

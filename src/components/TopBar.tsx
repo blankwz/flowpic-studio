@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Circle, Download, FolderOpen, Pause, Play, Redo2, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Circle, Download, FolderOpen, Pause, Play, Redo2, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { exportJSON, exportStagePNG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
@@ -11,10 +11,27 @@ interface TopBarProps {
 }
 
 export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageRef }) => {
-  const { projects, doc, sceneIdx, mode, isPlaying, setMode, setSceneIdx, setPlaying, togglePlay, runAutoLayout, notify } = useFlowStore();
+  const {
+    projects,
+    activeProjectId,
+    navPath,
+    doc,
+    sceneIdx,
+    mode,
+    isPlaying,
+    setMode,
+    setSceneIdx,
+    setPlaying,
+    togglePlay,
+    runAutoLayout,
+    exitSubCanvas,
+    notify,
+  } = useFlowStore();
   const [exportOpen, setExportOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const recorderRef = useRef<{ stop: () => void } | null>(null);
+
+  const rootTitle = projects.find((p) => p.id === activeProjectId)?.doc.title ?? doc.title;
 
   const handleUndo = () => {
     useFlowStore.temporal.getState().undo();
@@ -64,29 +81,64 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
   };
 
   return (
-    <header className="h-12 min-h-12 px-4 flex items-center justify-between gap-3 border-b border-white/[0.06] bg-[#09090b]/85 backdrop-blur-md z-40">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <button
-          type="button"
-          onClick={onOpenProjects}
-          title="切换或新建画布项目"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-zinc-200 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
-        >
-          <FolderOpen size={13} />
-          <span className="hidden md:inline">项目库</span>
-          <span className="rounded bg-white/10 px-1 text-[10px] text-zinc-300 tabular-nums">{projects.length}</span>
-        </button>
-
-        <div className="h-4 w-px bg-white/10 shrink-0" />
-
-        <div className="w-6 h-6 rounded-md bg-white text-[#09090b] flex items-center justify-center shrink-0">
-          <FlowIcon name={doc.logo} size={14} />
-        </div>
-        <span className="text-[13.5px] font-semibold tracking-tight text-zinc-100 whitespace-nowrap truncate">
-          {doc.title}
-        </span>
-        {doc.subtitle && (
-          <span className="text-[12.5px] text-zinc-400 truncate hidden lg:inline">{doc.subtitle}</span>
+    <header className="h-12 min-h-12 px-4 flex items-center justify-between gap-3 border-b border-white/[0.06] bg-[#09090b]/88 backdrop-blur-md z-40">
+      <div className="flex items-center gap-2 min-w-0">
+        {navPath.length > 0 ? (
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => exitSubCanvas()}
+              title="返回上一层画布 (Alt+←)"
+              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium text-white hover:bg-white/15 cursor-pointer shrink-0"
+            >
+              <ArrowLeft size={13} />
+              <span>返回上级</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exitSubCanvas(0)}
+              className="text-xs text-zinc-400 hover:text-white truncate max-w-[140px] cursor-pointer"
+            >
+              {rootTitle}
+            </button>
+            {navPath.map((crumb, idx) => (
+              <React.Fragment key={crumb.nodeId}>
+                <ChevronRight size={13} className="text-zinc-600 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => idx < navPath.length - 1 && exitSubCanvas(idx + 1)}
+                  className={`text-xs truncate max-w-[160px] ${
+                    idx === navPath.length - 1 ? 'text-white font-semibold' : 'text-zinc-400 hover:text-white cursor-pointer'
+                  }`}
+                >
+                  {crumb.title}
+                </button>
+              </React.Fragment>
+            ))}
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onOpenProjects}
+              title="切换或新建画布项目"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-zinc-200 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
+            >
+              <FolderOpen size={13} />
+              <span className="hidden md:inline">项目库</span>
+              <span className="rounded bg-white/10 px-1 text-[10px] text-zinc-300 tabular-nums">{projects.length}</span>
+            </button>
+            <div className="h-4 w-px bg-white/10 shrink-0" />
+            <div className="w-6 h-6 rounded-md bg-white text-[#09090b] flex items-center justify-center shrink-0">
+              <FlowIcon name={doc.logo} size={14} />
+            </div>
+            <span className="text-[13.5px] font-semibold tracking-tight text-zinc-100 whitespace-nowrap truncate">
+              {doc.title}
+            </span>
+            {doc.subtitle && (
+              <span className="text-[12.5px] text-zinc-400 truncate hidden lg:inline">{doc.subtitle}</span>
+            )}
+          </>
         )}
       </div>
 
@@ -103,22 +155,10 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
         )}
 
         <div className="inline-flex rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
-          <button
-            type="button"
-            onClick={() => setMode('present')}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-              mode === 'present' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
+          <button type="button" onClick={() => setMode('present')} className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'present' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}>
             演示
           </button>
-          <button
-            type="button"
-            onClick={() => setMode('edit')}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-              mode === 'edit' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
+          <button type="button" onClick={() => setMode('edit')} className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'edit' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}>
             编辑画图
           </button>
         </div>
@@ -138,7 +178,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
           </>
         )}
 
-        <button type="button" onClick={togglePlay} title="空格键切换自动播放" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
+        <button type="button" onClick={togglePlay} title="空格键（演示态）切换播放" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
           {isPlaying ? <Pause size={13} /> : <Play size={13} />}
           <span>{isPlaying ? '暂停' : '播放'}</span>
         </button>

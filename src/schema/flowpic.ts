@@ -3,7 +3,18 @@ import { z } from 'zod';
 export const PortSchema = z.enum(['top', 'bottom', 'left', 'right']);
 export type PortSide = z.infer<typeof PortSchema>;
 
-export const NodeTypeSchema = z.enum(['card', 'group', 'grid-group', 'decision', 'database', 'note', 'pill']);
+export const NodeTypeSchema = z.enum([
+  'card',
+  'group',
+  'grid-group',
+  'decision',
+  'database',
+  'note',
+  'pill',
+  'text',
+  'image',
+  'subcanvas',
+]);
 export type NodeType = z.infer<typeof NodeTypeSchema>;
 
 export const NodeVariantSchema = z.enum(['default', 'compact', 'vertical']);
@@ -18,7 +29,7 @@ export type BorderStyle = z.infer<typeof BorderStyleSchema>;
 export const NodeStatusSchema = z.enum(['none', 'online', 'busy', 'error', 'idle']);
 export type NodeStatus = z.infer<typeof NodeStatusSchema>;
 
-export const EdgeCurveSchema = z.enum(['orthogonal', 'bezier', 'straight']);
+export const EdgeCurveSchema = z.enum(['orthogonal', 'bezier', 'straight', 'step']);
 export type EdgeCurve = z.infer<typeof EdgeCurveSchema>;
 
 export const EdgeStrokeStyleSchema = z.enum(['solid', 'dashed', 'dotted', 'animated-dash']);
@@ -36,26 +47,6 @@ export const GridItemSchema = z.object({
   icon: z.string().optional(),
 });
 export type GridItem = z.infer<typeof GridItemSchema>;
-
-export const FlowNodeSchema = z.object({
-  id: z.string().min(1),
-  type: NodeTypeSchema.default('card'),
-  title: z.string().min(1),
-  subtitle: z.string().optional(),
-  icon: z.string().optional(),
-  accent: NodeAccentSchema.optional(),
-  borderStyle: BorderStyleSchema.optional(),
-  status: NodeStatusSchema.optional(),
-  badge: z.string().optional(),
-  badgeIcon: z.string().optional(),
-  x: z.number().optional(),
-  y: z.number().optional(),
-  w: z.number().positive().optional(),
-  h: z.number().positive().optional(),
-  cols: z.number().int().min(1).max(12).optional(),
-  items: z.array(GridItemSchema).optional(),
-});
-export type FlowNode = z.infer<typeof FlowNodeSchema>;
 
 export const FlowEdgeSchema = z.object({
   id: z.string().min(1),
@@ -113,17 +104,77 @@ export const FlowSceneSchema = z.object({
 });
 export type FlowScene = z.infer<typeof FlowSceneSchema>;
 
-export const FlowPicDocumentSchema = z.object({
-  version: z.literal('1.0').optional().default('1.0'),
-  title: z.string().min(1).default('FlowPic Architecture'),
-  subtitle: z.string().optional(),
-  logo: z.string().optional(),
-  autoPlayMs: z.number().int().min(1200).max(20000).optional(),
-  nodes: z.array(FlowNodeSchema).min(1),
-  edges: z.array(FlowEdgeSchema).default([]),
-  scenes: z.array(FlowSceneSchema).min(1),
-});
-export type FlowPicDocument = z.infer<typeof FlowPicDocumentSchema>;
+export interface FlowNode {
+  id: string;
+  type: NodeType;
+  title: string;
+  subtitle?: string;
+  icon?: string;
+  accent?: NodeAccent;
+  borderStyle?: BorderStyle;
+  status?: NodeStatus;
+  badge?: string;
+  badgeIcon?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  cols?: number;
+  items?: GridItem[];
+  imageUrl?: string;
+  imageFit?: 'cover' | 'contain';
+  fontSize?: number;
+  subDoc?: FlowPicDocument;
+}
+
+export interface FlowPicDocument {
+  version?: '1.0';
+  title: string;
+  subtitle?: string;
+  logo?: string;
+  autoPlayMs?: number;
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+  scenes: FlowScene[];
+}
+
+export const FlowNodeSchema: z.ZodType<FlowNode, z.ZodTypeDef, unknown> = z.lazy(() =>
+  z.object({
+    id: z.string().min(1),
+    type: NodeTypeSchema.default('card'),
+    title: z.string().min(1),
+    subtitle: z.string().optional(),
+    icon: z.string().optional(),
+    accent: NodeAccentSchema.optional(),
+    borderStyle: BorderStyleSchema.optional(),
+    status: NodeStatusSchema.optional(),
+    badge: z.string().optional(),
+    badgeIcon: z.string().optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    w: z.number().positive().optional(),
+    h: z.number().positive().optional(),
+    cols: z.number().int().min(1).max(12).optional(),
+    items: z.array(GridItemSchema).optional(),
+    imageUrl: z.string().optional(),
+    imageFit: z.enum(['cover', 'contain']).optional(),
+    fontSize: z.number().min(10).max(72).optional(),
+    subDoc: FlowPicDocumentSchema.optional(),
+  })
+);
+
+export const FlowPicDocumentSchema: z.ZodType<FlowPicDocument, z.ZodTypeDef, unknown> = z.lazy(() =>
+  z.object({
+    version: z.literal('1.0').optional().default('1.0'),
+    title: z.string().min(1).default('FlowPic Architecture'),
+    subtitle: z.string().optional(),
+    logo: z.string().optional(),
+    autoPlayMs: z.number().int().min(1200).max(20000).optional(),
+    nodes: z.array(FlowNodeSchema).min(1),
+    edges: z.array(FlowEdgeSchema).default([]),
+    scenes: z.array(FlowSceneSchema).min(1),
+  })
+);
 
 export interface EffectiveNode extends Required<Pick<FlowNode, 'id' | 'type' | 'title' | 'x' | 'y' | 'w' | 'h'>> {
   subtitle?: string;
@@ -135,6 +186,10 @@ export interface EffectiveNode extends Required<Pick<FlowNode, 'id' | 'type' | '
   badgeIcon?: string;
   cols?: number;
   items?: GridItem[];
+  imageUrl?: string;
+  imageFit?: 'cover' | 'contain';
+  fontSize?: number;
+  subDoc?: FlowPicDocument;
   variant: NodeVariant;
   vis: NodeVisibility;
 }
@@ -168,41 +223,16 @@ export function buildAIPrompt(topic: string): string {
 【核心规范（坐标可省略，引擎内置 Dagre 自动层次排版 + 镜头自动聚焦！）】
 1. 节点类型 (type)：
    - "card"：标准服务/设备卡片（title, subtitle, icon, badge, accent, borderStyle, status）
-   - "decision"：菱形分支判断节点（用于流程条件判断，如 鉴权通过?）
-   - "database"：圆柱形数据库/存储节点（用于 DB / Cache / S3 / Vector Store）
-   - "pill"：胶囊起止/触发事件节点（用于 Start / End / Trigger / Webhook）
-   - "note"：说明批注卡片（用于架构备注、SLA 或关键决策说明）
-   - "group"：底层区域/安全域分组框（borderStyle 可选 dashed|solid|dotted|double|glow）
+   - "decision"：条件分支节点
+   - "database"：存储/数据库叠层卡片
+   - "pill"：胶囊起止/事件触发节点
+   - "text"：纯文字标题/说明（fontSize 可选 13/18/26/36）
+   - "note"：说明批注卡片
+   - "image"：图片节点（imageUrl）
+   - "subcanvas"：可双击钻取进入的子画布模块盒（含嵌套 subDoc）
+   - "group"：底层区域/安全域分组框
    - "grid-group"：工具集/集群网格容器（cols, items:[{title, sub, icon}]）
-2. 颜色 accent 可选：neutral, sky, emerald, amber, rose, violet；边框 borderStyle 可选：solid, dashed, dotted, double, glow；状态点 status 可选：none, online, busy, error, idle。
-3. 连线 edges 支持：curve (orthogonal|bezier|straight), strokeStyle (solid|dashed|dotted|animated-dash), markerEnd (dot|arrow|diamond|none), color (neutral|sky|emerald|amber|rose|violet), label, pulse。
-4. 分镜编排 (scenes)：设计 4–6 个渐进式分镜，第 1 个为「全景 Overview」，通过 states ("focus"|"context"|"dim"|"hidden") 与双语解说 (captionZh, captionEn) 讲清逻辑。
-
-【JSON 示例】
-{
-  "version": "1.0",
-  "title": "System Architecture",
-  "subtitle": "系统架构全景",
-  "logo": "layers",
-  "autoPlayMs": 3600,
-  "nodes": [
-    { "id": "start", "type": "pill", "title": "User Request", "icon": "zap", "accent": "sky" },
-    { "id": "check", "type": "decision", "title": "Auth Valid?", "subtitle": "JWT 校验", "icon": "shield", "accent": "amber" },
-    { "id": "db", "type": "database", "title": "PostgreSQL", "subtitle": "核心交易库", "icon": "database", "accent": "emerald", "status": "online" }
-  ],
-  "edges": [
-    { "id": "e1", "from": "start", "to": "check", "label": "HTTPS", "curve": "orthogonal", "markerEnd": "arrow", "color": "sky", "pulse": true },
-    { "id": "e2", "from": "check", "to": "db", "label": "通过 Allow", "curve": "orthogonal", "markerEnd": "arrow", "color": "emerald", "pulse": true }
-  ],
-  "scenes": [
-    {
-      "id": "overview",
-      "icon": "grid",
-      "label": "全景 Overview",
-      "captionZh": "一句话概括整体架构流向。",
-      "captionEn": "One-sentence summary of the full architecture.",
-      "states": { "start": "context", "check": "context", "db": "context" }
-    }
-  ]
-}`;
+2. 颜色 accent 默认 neutral（极简暗黑），可选 sky, emerald, amber, rose, violet；边框 borderStyle 可选 solid, dashed, dotted, double, glow。
+3. 连线 edges 支持：curve (orthogonal|bezier|straight|step), strokeStyle (solid|dashed|dotted|animated-dash), markerEnd (dot|arrow|diamond|none), label, pulse。
+4. 分镜编排 (scenes)：设计 4–6 个渐进式分镜，第 1 个为「全景 Overview」，通过 states ("focus"|"context"|"dim"|"hidden") 与双语解说 (captionZh, captionEn) 讲清逻辑。`;
 }

@@ -1,64 +1,154 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
+  Box,
   CircleDot,
   Clapperboard,
   Database,
   Diamond,
   GitCommitHorizontal,
+  Hand,
+  Image as ImageIcon,
   LayoutGrid,
+  MousePointer2,
   PlusSquare,
   SquareDashed,
   StickyNote,
+  Type,
   Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 
 export const EditToolbar: React.FC = () => {
-  const { mode, connectMode, addNode, toggleConnectMode, addScene, runAutoLayout } = useFlowStore();
+  const {
+    mode,
+    activeTool,
+    connectMode,
+    setActiveTool,
+    addNode,
+    addImageNode,
+    toggleConnectMode,
+    addScene,
+    runAutoLayout,
+    notify,
+  } = useFlowStore();
+  const imgInputRef = useRef<HTMLInputElement | null>(null);
+
   if (mode !== 'edit') return null;
 
+  const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      notify('图片请控制在 4MB 以内，以便本地持久化');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        addImageNode(reader.result, file.name.replace(/\.[^.]+$/, ''));
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const btnCls =
-    'flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.07] hover:text-white transition-colors cursor-pointer whitespace-nowrap';
+    'flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.07] hover:text-white transition-colors cursor-pointer whitespace-nowrap';
+  const kbdCls = 'text-[10px] text-zinc-500 font-mono bg-white/[0.05] px-1 rounded';
 
   return (
-    <aside className="absolute left-3.5 top-3.5 z-30 flex flex-col gap-0.5 rounded-xl border border-white/10 bg-[#121216]/94 p-2 backdrop-blur-xl shadow-2xl">
-      <div className="px-2 py-0.5 text-[10px] font-medium text-zinc-500 uppercase tracking-wider">节点素材</div>
+    <aside className="absolute left-3.5 top-3.5 z-30 flex flex-col gap-0.5 rounded-xl border border-white/10 bg-[#121216]/94 p-2 backdrop-blur-xl shadow-2xl w-[142px]">
+      <input ref={imgInputRef} type="file" accept="image/*" className="hidden" onChange={handleImagePick} />
+
+      {/* Cursor Mode: Select (V) vs Hand Pan (H) */}
+      <div className="grid grid-cols-2 gap-1 mb-1">
+        <button
+          type="button"
+          title="选择与框选 (V)"
+          onClick={() => setActiveTool('select')}
+          className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+            activeTool === 'select' && !connectMode
+              ? 'bg-white text-[#09090b]'
+              : 'bg-white/[0.04] text-zinc-400 hover:text-white'
+          }`}
+        >
+          <MousePointer2 size={13} />
+          <span>选择</span>
+        </button>
+        <button
+          type="button"
+          title="抓手拖动画布 (H 或按住空格)"
+          onClick={() => setActiveTool('hand')}
+          className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+            activeTool === 'hand'
+              ? 'bg-white text-[#09090b]'
+              : 'bg-white/[0.04] text-zinc-400 hover:text-white'
+          }`}
+        >
+          <Hand size={13} />
+          <span>抓手</span>
+        </button>
+      </div>
+
+      <div className="h-px bg-white/8 my-0.5" />
+      <div className="px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 uppercase tracking-wider">素材 (1-9)</div>
+
       <button type="button" onClick={() => addNode('card')} className={btnCls}>
-        <PlusSquare size={14} /> 服务卡片
+        <span className="inline-flex items-center gap-1.5"><PlusSquare size={13} /> 服务卡片</span>
+        <span className={kbdCls}>1</span>
       </button>
       <button type="button" onClick={() => addNode('decision')} className={btnCls}>
-        <Diamond size={14} /> 判断菱形
+        <span className="inline-flex items-center gap-1.5"><Diamond size={13} /> 条件分支</span>
+        <span className={kbdCls}>2</span>
       </button>
       <button type="button" onClick={() => addNode('database')} className={btnCls}>
-        <Database size={14} /> 数据库圆柱
+        <span className="inline-flex items-center gap-1.5"><Database size={13} /> 存储节点</span>
+        <span className={kbdCls}>3</span>
       </button>
       <button type="button" onClick={() => addNode('pill')} className={btnCls}>
-        <CircleDot size={14} /> 胶囊起止
+        <span className="inline-flex items-center gap-1.5"><CircleDot size={13} /> 胶囊起止</span>
+        <span className={kbdCls}>4</span>
+      </button>
+      <button type="button" onClick={() => addNode('text')} className={btnCls}>
+        <span className="inline-flex items-center gap-1.5"><Type size={13} /> 文字标题</span>
+        <span className={kbdCls}>5</span>
       </button>
       <button type="button" onClick={() => addNode('note')} className={btnCls}>
-        <StickyNote size={14} /> 说明批注
+        <span className="inline-flex items-center gap-1.5"><StickyNote size={13} /> 说明批注</span>
+        <span className={kbdCls}>6</span>
       </button>
-      <div className="h-px bg-white/8 my-1" />
-      <div className="px-2 py-0.5 text-[10px] font-medium text-zinc-500 uppercase tracking-wider">容器分组</div>
+      <button type="button" onClick={() => imgInputRef.current?.click()} className={btnCls}>
+        <span className="inline-flex items-center gap-1.5"><ImageIcon size={13} /> 插入图片</span>
+        <span className={kbdCls}>7</span>
+      </button>
       <button type="button" onClick={() => addNode('group')} className={btnCls}>
-        <SquareDashed size={14} /> 区域分组框
+        <span className="inline-flex items-center gap-1.5"><SquareDashed size={13} /> 区域分组</span>
+        <span className={kbdCls}>8</span>
       </button>
       <button type="button" onClick={() => addNode('grid-group')} className={btnCls}>
-        <LayoutGrid size={14} /> 网格容器
+        <span className="inline-flex items-center gap-1.5"><LayoutGrid size={13} /> 网格容器</span>
+        <span className={kbdCls}>9</span>
       </button>
+      <button type="button" onClick={() => addNode('subcanvas')} className={btnCls}>
+        <span className="inline-flex items-center gap-1.5"><Box size={13} /> 子画布盒</span>
+        <span className={kbdCls}>0</span>
+      </button>
+
       <div className="h-px bg-white/8 my-1" />
       <button
         type="button"
         onClick={toggleConnectMode}
         className={`${btnCls} ${connectMode ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40' : ''}`}
       >
-        <GitCommitHorizontal size={14} /> 连线模式
+        <span className="inline-flex items-center gap-1.5"><GitCommitHorizontal size={13} /> 连线模式</span>
+        <span className={kbdCls}>C</span>
       </button>
       <button type="button" onClick={addScene} className={btnCls}>
-        <Clapperboard size={14} /> 新增分镜
+        <span className="inline-flex items-center gap-1.5"><Clapperboard size={13} /> 新增分镜</span>
       </button>
       <button type="button" onClick={runAutoLayout} className={btnCls}>
-        <Wand2 size={14} /> Dagre 排版
+        <span className="inline-flex items-center gap-1.5"><Wand2 size={13} /> Dagre 排版</span>
       </button>
     </aside>
   );

@@ -7,10 +7,25 @@ import { Inspector } from './components/Inspector';
 import { AIStudioModal } from './components/AIStudioModal';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { useFlowStore } from './store/useFlowStore';
+import type { NodeType } from './schema/flowpic';
+
+const DIGIT_TO_NODE_TYPE: Record<string, NodeType> = {
+  '1': 'card',
+  '2': 'decision',
+  '3': 'database',
+  '4': 'pill',
+  '5': 'text',
+  '6': 'note',
+  '7': 'image',
+  '8': 'group',
+  '9': 'grid-group',
+  '0': 'subcanvas',
+};
 
 export default function App() {
   const {
     mode,
+    navPath,
     selectedType,
     selectedId,
     selectedNodeIds,
@@ -19,7 +34,12 @@ export default function App() {
     nextScene,
     prevScene,
     togglePlay,
+    setActiveTool,
+    resetViewport,
     toggleConnectMode,
+    addNode,
+    addImageNode,
+    exitSubCanvas,
     deleteNode,
     deleteSelectedNodes,
     deleteEdge,
@@ -28,7 +48,35 @@ export default function App() {
 
   const [aiOpen, setAiOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [spacePanActive, setSpacePanActive] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
+
+  // Global Ctrl+V screenshot paste -> instant Image Node!
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (!file) continue;
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') {
+              addImageNode(reader.result, '粘贴截图');
+            }
+          };
+          reader.readAsDataURL(file);
+          e.preventDefault();
+          break;
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [addImageNode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -47,15 +95,61 @@ export default function App() {
         return;
       }
 
+      // Alt+Left exits nested sub-canvas
+      if (e.altKey && e.key === 'ArrowLeft' && navPath.length > 0) {
+        e.preventDefault();
+        exitSubCanvas();
+        return;
+      }
+
+      if (e.key === ' ') {
+        e.preventDefault();
+        if (mode === 'edit') {
+          setSpacePanActive(true);
+        } else {
+          togglePlay();
+        }
+        return;
+      }
+
+      const low = e.key.toLowerCase();
+      if (low === 'h') {
+        setActiveTool('hand');
+        notify('已切换为抓手拖动模式（按 V 切回选择）');
+        return;
+      }
+      if (low === 'v') {
+        setActiveTool('select');
+        notify('已切回选择指针');
+        return;
+      }
+      if (low === 'f') {
+        resetViewport();
+        notify('已重置画布视角');
+        return;
+      }
+      if (low === 'c' && mode === 'edit') {
+        toggleConnectMode();
+        return;
+      }
+
+      // 1-9 / 0 quick insert in Edit mode
+      if (mode === 'edit' && !e.ctrlKey && !e.metaKey && !e.altKey && DIGIT_TO_NODE_TYPE[e.key]) {
+        e.preventDefault();
+        addNode(DIGIT_TO_NODE_TYPE[e.key]);
+        return;
+      }
+
       if (e.key === 'ArrowRight') nextScene();
       else if (e.key === 'ArrowLeft') prevScene();
-      else if (e.key === ' ') {
-        e.preventDefault();
-        togglePlay();
-      } else if (e.key === 'Escape') {
+      else if (e.key === 'Escape') {
         if (connectMode) toggleConnectMode();
-        setAiOpen(false);
-        setProjectsOpen(false);
+        else if (aiOpen || projectsOpen) {
+          setAiOpen(false);
+          setProjectsOpen(false);
+        } else if (navPath.length > 0) {
+          exitSubCanvas();
+        }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && mode === 'edit') {
         if (selectedNodeIds.length > 1) deleteSelectedNodes();
         else if (selectedType === 'node' && selectedId) deleteNode(selectedId);
@@ -63,12 +157,41 @@ export default function App() {
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === ' ') setSpacePanActive(false);
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, selectedType, selectedId, selectedNodeIds, connectMode, nextScene, prevScene, togglePlay, toggleConnectMode, deleteNode, deleteSelectedNodes, deleteEdge, notify]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [
+    mode,
+    navPath.length,
+    selectedType,
+    selectedId,
+    selectedNodeIds,
+    connectMode,
+    aiOpen,
+    projectsOpen,
+    nextScene,
+    prevScene,
+    togglePlay,
+    setActiveTool,
+    resetViewport,
+    toggleConnectMode,
+    addNode,
+    exitSubCanvas,
+    deleteNode,
+    deleteSelectedNodes,
+    deleteEdge,
+    notify,
+  ]);
 
   return (
-    <div className="w-full h-full flex flex-col dot-grid-bg overflow-hidden">
+    <div className="w-full h-full flex flex-col bg-[#09090b] overflow-hidden">
       <TopBar
         onOpenAI={() => setAiOpen(true)}
         onOpenProjects={() => setProjectsOpen(true)}
@@ -77,7 +200,7 @@ export default function App() {
 
       <main className="relative flex-1 flex overflow-hidden">
         <EditToolbar />
-        <Stage stageRef={stageRef} />
+        <Stage stageRef={stageRef} spacePanActive={spacePanActive} />
         <SceneDock />
         <Inspector />
       </main>

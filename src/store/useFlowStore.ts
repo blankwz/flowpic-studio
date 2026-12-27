@@ -15,6 +15,11 @@ export interface ProjectEntry {
   doc: FlowPicDocument;
 }
 
+export interface NavCrumb {
+  nodeId: string;
+  title: string;
+}
+
 export interface AIConfig {
   baseUrl: string;
   apiKey: string;
@@ -78,7 +83,60 @@ export function saveAIConfig(cfg: AIConfig) {
   }
 }
 
+function getNestedDoc(root: FlowPicDocument, path: NavCrumb[]): FlowPicDocument {
+  let cur = root;
+  for (const crumb of path) {
+    const found = cur.nodes.find((n) => n.id === crumb.nodeId);
+    if (found?.subDoc) cur = found.subDoc;
+    else break;
+  }
+  return cur;
+}
+
+function setNestedDoc(root: FlowPicDocument, path: NavCrumb[], nextDoc: FlowPicDocument): FlowPicDocument {
+  if (path.length === 0) return nextDoc;
+  const [head, ...rest] = path;
+  return {
+    ...root,
+    nodes: root.nodes.map((n) => {
+      if (n.id !== head.nodeId) return n;
+      const child = n.subDoc ?? createStarterSubDoc(n.title);
+      return {
+        ...n,
+        title: rest.length === 0 ? nextDoc.title : n.title,
+        subDoc: setNestedDoc(child, rest, nextDoc),
+      };
+    }),
+  };
+}
+
+function createStarterSubDoc(title: string): FlowPicDocument {
+  return {
+    version: '1.0',
+    title,
+    subtitle: '子画布模块 · Sub-Canvas',
+    logo: 'layers',
+    autoPlayMs: 3600,
+    nodes: [
+      { id: `sn_${Date.now()}_1`, type: 'card', title: '子模块入口', subtitle: '按 Esc 或点击顶部面包屑返回上级', icon: 'layers', accent: 'neutral', borderStyle: 'solid', status: 'none', x: 504, y: 220, w: 272, h: 64 },
+    ],
+    edges: [],
+    scenes: [
+      {
+        id: 'overview',
+        icon: 'grid',
+        label: '全景 Overview',
+        captionZh: `${title} 内部结构视图。`,
+        captionEn: `Internal view of ${title}.`,
+        states: {},
+        camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
+      },
+    ],
+  };
+}
+
 export type AppMode = 'present' | 'edit';
+export type CanvasTool = 'select' | 'hand';
 export type InspectorTab = 'element' | 'scene' | 'meta';
 export type AlignMode = 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom';
 
@@ -88,9 +146,11 @@ const bootDoc = boot.projects.find((p) => p.id === boot.activeId)?.doc ?? boot.p
 interface FlowState {
   projects: ProjectEntry[];
   activeProjectId: string;
+  navPath: NavCrumb[];
   doc: FlowPicDocument;
   sceneIdx: number;
   mode: AppMode;
+  activeTool: CanvasTool;
   isPlaying: boolean;
   selectedType: 'node' | 'edge' | null;
   selectedId: string | null;
@@ -100,15 +160,32 @@ interface FlowState {
   connectSourceId: string | null;
   toast: string | null;
 
+  // Infinite Canvas Viewport
+  panX: number;
+  panY: number;
+  zoom: number;
+  setViewport: (panX: number, panY: number, zoom: number) => void;
+  resetViewport: () => void;
+  setActiveTool: (tool: CanvasTool) => void;
+
+  // Sub-Canvas Drill-Down (Encapsulate & Open Module Box)
+  enterSubCanvas: (nodeId: string) => void;
+  exitSubCanvas: (toDepth?: number) => void;
+  packSelectedIntoSubCanvas: (boxTitle?: string) => void;
+  unpackSubCanvas: (nodeId: string) => void;
+
+  // Project Library
   createProject: (presetKey: PresetKey, customDoc?: FlowPicDocument) => void;
   switchProject: (projectId: string) => void;
   duplicateProject: (projectId: string) => void;
   deleteProject: (projectId: string) => void;
 
+  // Document mutations
   setDoc: (next: FlowPicDocument, resetScene?: boolean) => void;
   updateDocMeta: (patch: Partial<Pick<FlowPicDocument, 'title' | 'subtitle' | 'autoPlayMs' | 'logo'>>) => void;
   addNode: (type: FlowNode['type']) => void;
   addNodeAt: (type: FlowNode['type'], cx: number, cy: number) => void;
+  addImageNode: (imageUrl: string, title?: string, cx?: number, cy?: number) => void;
   duplicateNode: (id: string) => void;
   reorderNode: (id: string, position: 'front' | 'back') => void;
   updateNode: (id: string, patch: Partial<FlowNode>) => void;
@@ -152,8 +229,17 @@ interface FlowState {
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-function syncActiveDoc(projects: ProjectEntry[], activeId: string, doc: FlowPicDocument): ProjectEntry[] {
-  const next = projects.map((p) => (p.id === activeId ? { ...p, updatedAt: Date.now(), doc } : p));
+function commitDocUpdate(
+  projects: ProjectEntry[],
+  activeId: string,
+  navPath: NavCrumb[],
+  updatedCurrentDoc: FlowPicDocument
+): ProjectEntry[] {
+  const next = projects.map((p) => {
+    if (p.id !== activeId) return p;
+    const updatedRoot = setNestedDoc(p.doc, navPath, updatedCurrentDoc);
+    return { ...p, updatedAt: Date.now(), doc: updatedRoot };
+  });
   persistProjects(next, activeId);
   return next;
 }
@@ -163,9 +249,11 @@ export const useFlowStore = create<FlowState>()(
     (set, get) => ({
       projects: boot.projects,
       activeProjectId: boot.activeId,
+      navPath: [],
       doc: bootDoc,
       sceneIdx: 0,
       mode: 'present',
+      activeTool: 'select',
       isPlaying: true,
       selectedType: null,
       selectedId: null,
@@ -174,6 +262,233 @@ export const useFlowStore = create<FlowState>()(
       connectMode: false,
       connectSourceId: null,
       toast: null,
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+
+      setViewport: (panX, panY, zoom) => set({ panX, panY, zoom: Math.max(0.2, Math.min(3, zoom)) }),
+      resetViewport: () => set({ panX: 0, panY: 0, zoom: 1 }),
+      setActiveTool: (activeTool) => set({ activeTool, connectMode: false, connectSourceId: null }),
+
+      enterSubCanvas: (nodeId) => {
+        const { doc, navPath, projects, activeProjectId } = get();
+        const node = doc.nodes.find((n) => n.id === nodeId);
+        if (!node) return;
+        let subDoc = node.subDoc;
+        let nextProjects = projects;
+        if (!subDoc) {
+          subDoc = createStarterSubDoc(node.title);
+          const updatedCur = {
+            ...doc,
+            nodes: doc.nodes.map((n) => (n.id === nodeId ? { ...n, type: 'subcanvas' as const, subDoc } : n)),
+          };
+          nextProjects = commitDocUpdate(projects, activeProjectId, navPath, updatedCur);
+        }
+        const nextPath = [...navPath, { nodeId, title: node.title }];
+        set({
+          projects: nextProjects,
+          navPath: nextPath,
+          doc: subDoc,
+          sceneIdx: 0,
+          selectedType: null,
+          selectedId: null,
+          selectedNodeIds: [],
+          panX: 0,
+          panY: 0,
+          zoom: 1,
+        });
+        get().notify(`已进入子画布：${node.title}（按 Alt+← 或顶部面包屑返回）`);
+      },
+
+      exitSubCanvas: (toDepth) => {
+        const { navPath, projects, activeProjectId } = get();
+        if (navPath.length === 0) return;
+        const targetDepth = typeof toDepth === 'number' ? Math.max(0, Math.min(navPath.length - 1, toDepth)) : navPath.length - 1;
+        const nextPath = navPath.slice(0, targetDepth);
+        const root = projects.find((p) => p.id === activeProjectId)?.doc;
+        if (!root) return;
+        const targetDoc = getNestedDoc(root, nextPath);
+        set({
+          navPath: nextPath,
+          doc: targetDoc,
+          sceneIdx: 0,
+          selectedType: null,
+          selectedId: null,
+          selectedNodeIds: [],
+          panX: 0,
+          panY: 0,
+          zoom: 1,
+        });
+        get().notify(nextPath.length === 0 ? `已返回主画布：${targetDoc.title}` : `已返回：${targetDoc.title}`);
+      },
+
+      packSelectedIntoSubCanvas: (boxTitle) => {
+        const { doc, selectedNodeIds, sceneIdx, projects, activeProjectId, navPath } = get();
+        if (selectedNodeIds.length === 0) return;
+        const selSet = new Set(selectedNodeIds);
+        const pickedNodes = doc.nodes.filter((n) => selSet.has(n.id));
+        if (pickedNodes.length === 0) return;
+
+        // Compute bounding box center of selected nodes
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        pickedNodes.forEach((n) => {
+          const def = getDefaultNodeSize(n);
+          const x = n.x ?? 0, y = n.y ?? 0, w = n.w ?? def.w, h = n.h ?? def.h;
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x + w);
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y + h);
+        });
+        const centerX = (minX + maxX) / 2;
+        const centerY = (minY + maxY) / 2;
+
+        // Normalize inner nodes centered on 1280x620 stage inside subDoc
+        const innerOffsetX = Math.round((640 - centerX) / 8) * 8;
+        const innerOffsetY = Math.round((290 - centerY) / 8) * 8;
+        const innerNodes = pickedNodes.map((n) => ({
+          ...JSON.parse(JSON.stringify(n)),
+          x: (n.x ?? 0) + innerOffsetX,
+          y: (n.y ?? 0) + innerOffsetY,
+        }));
+
+        const internalEdges = doc.edges.filter((e) => selSet.has(e.from) && selSet.has(e.to));
+        const subId = `sub_${Date.now()}`;
+        const label = boxTitle?.trim() || `${pickedNodes[0].title} 模块盒`;
+
+        const innerStates: Record<string, NodeVisibility> = {};
+        innerNodes.forEach((n) => { innerStates[n.id] = 'context'; });
+
+        const subDoc: FlowPicDocument = {
+          version: '1.0',
+          title: label,
+          subtitle: `封装自 ${pickedNodes.length} 个节点的子画布`,
+          logo: 'box',
+          autoPlayMs: 3600,
+          nodes: innerNodes,
+          edges: JSON.parse(JSON.stringify(internalEdges)),
+          scenes: [
+            {
+              id: 'overview',
+              icon: 'grid',
+              label: '全景 Overview',
+              captionZh: `${label} 内部包含 ${innerNodes.length} 个节点与 ${internalEdges.length} 条连线。`,
+              captionEn: `${label} encapsulates ${innerNodes.length} nodes and ${internalEdges.length} edges.`,
+              states: innerStates,
+              camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
+            },
+          ],
+        };
+
+        const boxW = 276, boxH = 74;
+        const subNode: FlowNode = {
+          id: subId,
+          type: 'subcanvas',
+          title: label,
+          subtitle: `${innerNodes.length} 节点 · 双击进入子画布`,
+          icon: 'box',
+          accent: 'neutral',
+          borderStyle: 'double',
+          status: 'none',
+          badge: `${innerNodes.length} 项`,
+          x: Math.round((centerX - boxW / 2) / 8) * 8,
+          y: Math.round((centerY - boxH / 2) / 8) * 8,
+          w: boxW,
+          h: boxH,
+          subDoc,
+        };
+
+        // Rewire external edges to point to/from the new subcanvas node (deduplicated)
+        const rewiredEdges: FlowEdge[] = [];
+        const seenPairs = new Set<string>();
+        doc.edges.forEach((e) => {
+          const fromIn = selSet.has(e.from);
+          const toIn = selSet.has(e.to);
+          if (fromIn && toIn) return; // moved inside subDoc
+          const nf = fromIn ? subId : e.from;
+          const nt = toIn ? subId : e.to;
+          const pairKey = `${nf}->${nt}:${e.label ?? ''}`;
+          if (seenPairs.has(pairKey)) return;
+          seenPairs.add(pairKey);
+          rewiredEdges.push({ ...e, from: nf, to: nt });
+        });
+
+        const remainingNodes = doc.nodes.filter((n) => !selSet.has(n.id));
+        const nextScenes = doc.scenes.map((sc, i) => ({
+          ...sc,
+          states: { ...sc.states, [subId]: i === sceneIdx ? ('focus' as const) : ('context' as const) },
+        }));
+
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: [...remainingNodes, subNode],
+          edges: rewiredEdges,
+          scenes: nextScenes,
+        };
+
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({
+          projects: nextProjects,
+          doc: nextDoc,
+          selectedType: 'node',
+          selectedId: subId,
+          selectedNodeIds: [subId],
+          inspectorTab: 'element',
+        });
+        get().notify(`已封装为子画布「${label}」，双击即可钻取进入`);
+      },
+
+      unpackSubCanvas: (nodeId) => {
+        const { doc, projects, activeProjectId, navPath } = get();
+        const subNode = doc.nodes.find((n) => n.id === nodeId && n.subDoc);
+        if (!subNode || !subNode.subDoc) return;
+        const inner = subNode.subDoc;
+        const sx = subNode.x ?? 500;
+        const sy = subNode.y ?? 250;
+
+        // Place unpacked nodes centered around the subNode position
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        inner.nodes.forEach((n) => {
+          const def = getDefaultNodeSize(n);
+          const x = n.x ?? 0, y = n.y ?? 0;
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x + (n.w ?? def.w));
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y + (n.h ?? def.h));
+        });
+        const icx = Number.isFinite(minX) ? (minX + maxX) / 2 : 640;
+        const icy = Number.isFinite(minY) ? (minY + maxY) / 2 : 300;
+        const dx = Math.round((sx + (subNode.w ?? 276) / 2 - icx) / 8) * 8;
+        const dy = Math.round((sy + (subNode.h ?? 74) / 2 - icy) / 8) * 8;
+
+        const unpackedNodes = inner.nodes.map((n) => ({
+          ...JSON.parse(JSON.stringify(n)),
+          x: (n.x ?? 0) + dx,
+          y: (n.y ?? 0) + dy,
+        }));
+        const unpackedIds = unpackedNodes.map((n) => n.id);
+
+        const nextScenes = doc.scenes.map((sc) => {
+          const st = { ...sc.states };
+          unpackedIds.forEach((id) => { st[id] = st[nodeId] ?? 'context'; });
+          return { ...sc, states: st };
+        });
+
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: [...doc.nodes.filter((n) => n.id !== nodeId), ...unpackedNodes],
+          edges: [...doc.edges.filter((e) => e.from !== nodeId && e.to !== nodeId), ...inner.edges],
+          scenes: nextScenes,
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({
+          projects: nextProjects,
+          doc: nextDoc,
+          selectedType: 'node',
+          selectedId: unpackedIds[0] ?? null,
+          selectedNodeIds: unpackedIds,
+        });
+        get().notify(`已拆包释放 ${unpackedNodes.length} 个节点到当前画布`);
+      },
 
       createProject: (presetKey, customDoc) => {
         const rawDoc = customDoc ? applyAutoLayout(customDoc, false) : createPresetByKey(presetKey);
@@ -183,11 +498,15 @@ export const useFlowStore = create<FlowState>()(
         set({
           projects,
           activeProjectId: entry.id,
+          navPath: [],
           doc: rawDoc,
           sceneIdx: 0,
           selectedType: null,
           selectedId: null,
           selectedNodeIds: [],
+          panX: 0,
+          panY: 0,
+          zoom: 1,
           mode: presetKey === 'blank' ? 'edit' : 'present',
           isPlaying: presetKey !== 'blank',
         });
@@ -198,7 +517,18 @@ export const useFlowStore = create<FlowState>()(
         const target = get().projects.find((p) => p.id === projectId);
         if (!target) return;
         persistProjects(get().projects, projectId);
-        set({ activeProjectId: projectId, doc: target.doc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [] });
+        set({
+          activeProjectId: projectId,
+          navPath: [],
+          doc: target.doc,
+          sceneIdx: 0,
+          selectedType: null,
+          selectedId: null,
+          selectedNodeIds: [],
+          panX: 0,
+          panY: 0,
+          zoom: 1,
+        });
         get().notify(`已切换到：${target.doc.title}`);
       },
 
@@ -210,7 +540,7 @@ export const useFlowStore = create<FlowState>()(
         const entry: ProjectEntry = { id: `proj_${Date.now()}`, updatedAt: Date.now(), doc: copyDoc };
         const projects = [entry, ...get().projects];
         persistProjects(projects, entry.id);
-        set({ projects, activeProjectId: entry.id, doc: copyDoc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [] });
+        set({ projects, activeProjectId: entry.id, navPath: [], doc: copyDoc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [], panX: 0, panY: 0, zoom: 1 });
         get().notify(`已复制画布：${copyDoc.title}`);
       },
 
@@ -223,13 +553,13 @@ export const useFlowStore = create<FlowState>()(
         const remaining = projects.filter((p) => p.id !== projectId);
         const nextActive = projectId === activeProjectId ? remaining[0] : remaining.find((p) => p.id === activeProjectId) ?? remaining[0];
         persistProjects(remaining, nextActive.id);
-        set({ projects: remaining, activeProjectId: nextActive.id, doc: nextActive.doc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [] });
+        set({ projects: remaining, activeProjectId: nextActive.id, navPath: [], doc: nextActive.doc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [], panX: 0, panY: 0, zoom: 1 });
         get().notify('已删除画布项目');
       },
 
       setDoc: (next, resetScene = true) => {
         const laid = applyAutoLayout(next, false);
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, laid);
+        const projects = commitDocUpdate(get().projects, get().activeProjectId, get().navPath, laid);
         set({
           projects,
           doc: laid,
@@ -242,14 +572,16 @@ export const useFlowStore = create<FlowState>()(
 
       updateDocMeta: (patch) => {
         const next = { ...get().doc, ...patch };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
+        const projects = commitDocUpdate(get().projects, get().activeProjectId, get().navPath, next);
         set({ projects, doc: next });
       },
 
       addNode: (type) => {
-        if (type === 'group') get().addNodeAt(type, 560, 290);
-        else if (type === 'grid-group') get().addNodeAt(type, 640, 410);
-        else get().addNodeAt(type, 640, 252);
+        const { panX, panY, zoom } = get();
+        // Place new node near the center of the current infinite viewport
+        const cx = Math.round((640 - panX / zoom) / 8) * 8;
+        const cy = Math.round((280 - panY / zoom) / 8) * 8;
+        get().addNodeAt(type, cx, cy);
       },
 
       addNodeAt: (type, cx, cy) => {
@@ -283,24 +615,65 @@ export const useFlowStore = create<FlowState>()(
         } else if (type === 'note') {
           const w = 256, h = 84;
           node = { id, type: 'note', title: '架构批注', subtitle: '记录关键设计权衡、SLA 指标或注意事项。', icon: 'file-text', accent: 'neutral', borderStyle: 'dashed', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+        } else if (type === 'text') {
+          const w = 220, h = 40;
+          node = { id, type: 'text', title: '双击编辑文字标题', fontSize: 18, icon: 'layers', accent: 'neutral', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+        } else if (type === 'image') {
+          const w = 280, h = 180;
+          node = { id, type: 'image', title: '图片节点', subtitle: '右侧上传或直接 Ctrl+V 粘贴截图', icon: 'layers', accent: 'neutral', borderStyle: 'solid', status: 'none', imageFit: 'cover', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+        } else if (type === 'subcanvas') {
+          const w = 276, h = 74;
+          const title = '新子画布模块';
+          node = { id, type: 'subcanvas', title, subtitle: '1 节点 · 双击进入子画布', icon: 'box', accent: 'neutral', borderStyle: 'double', status: 'none', badge: '1 项', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h, subDoc: createStarterSubDoc(title) };
         } else {
           const w = 272, h = 64;
           node = { id, type: 'card', title: '新节点 Node', subtitle: '双击可直接改字', icon: 'server', accent: 'neutral', borderStyle: 'solid', status: 'none', badge: 'Service', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
         }
 
-        const { doc, sceneIdx } = get();
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
         const scenes = doc.scenes.map((sc, i) => ({
           ...sc,
           states: { ...sc.states, [id]: i === sceneIdx ? ('focus' as const) : ('context' as const) },
         }));
         const next = { ...doc, nodes: [...doc.nodes, node], scenes };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, selectedType: 'node', selectedId: id, selectedNodeIds: [id], inspectorTab: 'element' });
-        get().notify('已添加素材节点');
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, selectedType: 'node', selectedId: id, selectedNodeIds: [id], inspectorTab: 'element' });
+        get().notify('已添加节点');
+      },
+
+      addImageNode: (imageUrl, title = '图片节点', cx, cy) => {
+        const { panX, panY, zoom, doc, sceneIdx, projects, activeProjectId, navPath } = get();
+        const id = `img_${Date.now()}`;
+        const w = 300, h = 190;
+        const x = Math.round(((cx ?? (640 - panX / zoom)) - w / 2) / 8) * 8;
+        const y = Math.round(((cy ?? (280 - panY / zoom)) - h / 2) / 8) * 8;
+        const node: FlowNode = {
+          id,
+          type: 'image',
+          title,
+          icon: 'layers',
+          accent: 'neutral',
+          borderStyle: 'solid',
+          status: 'none',
+          imageUrl,
+          imageFit: 'cover',
+          x,
+          y,
+          w,
+          h,
+        };
+        const scenes = doc.scenes.map((sc, i) => ({
+          ...sc,
+          states: { ...sc.states, [id]: i === sceneIdx ? ('focus' as const) : ('context' as const) },
+        }));
+        const next = { ...doc, nodes: [...doc.nodes, node], scenes };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, selectedType: 'node', selectedId: id, selectedNodeIds: [id], inspectorTab: 'element' });
+        get().notify('已插入图片节点');
       },
 
       duplicateNode: (id) => {
-        const { doc } = get();
+        const { doc, projects, activeProjectId, navPath } = get();
         const orig = doc.nodes.find((n) => n.id === id);
         if (!orig) return;
         const newId = `node_${Date.now()}`;
@@ -316,49 +689,47 @@ export const useFlowStore = create<FlowState>()(
           states: { ...sc.states, [newId]: sc.states?.[id] ?? 'context' },
         }));
         const next = { ...doc, nodes: [...doc.nodes, copy], scenes };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, selectedType: 'node', selectedId: newId, selectedNodeIds: [newId], inspectorTab: 'element' });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, selectedType: 'node', selectedId: newId, selectedNodeIds: [newId], inspectorTab: 'element' });
         get().notify('已复制节点');
       },
 
       reorderNode: (id, position) => {
-        const { doc } = get();
+        const { doc, projects, activeProjectId, navPath } = get();
         const target = doc.nodes.find((n) => n.id === id);
         if (!target) return;
         const rest = doc.nodes.filter((n) => n.id !== id);
         const nodes = position === 'front' ? [...rest, target] : [target, ...rest];
         const next = { ...doc, nodes };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
         get().notify(position === 'front' ? '已置于顶层' : '已置于底层');
       },
 
       updateNode: (id, patch) => {
-        const doc = get().doc;
+        const { doc, projects, activeProjectId, navPath } = get();
         const next = { ...doc, nodes: doc.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
       },
 
       moveOrResizeNode: (id, rect) => {
-        const { doc, sceneIdx } = get();
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
         const scene = doc.scenes[sceneIdx];
         if (scene?.overrides?.[id]) {
           const nextScenes = doc.scenes.map((sc, i) =>
-            i === sceneIdx
-              ? { ...sc, overrides: { ...sc.overrides, [id]: { ...sc.overrides?.[id], ...rect } } }
-              : sc
+            i === sceneIdx ? { ...sc, overrides: { ...sc.overrides, [id]: { ...sc.overrides?.[id], ...rect } } } : sc
           );
           const next = { ...doc, scenes: nextScenes };
-          const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-          set({ projects, doc: next });
+          const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+          set({ projects: nextProjects, doc: next });
         } else {
           get().updateNode(id, rect);
         }
       },
 
       moveNodesBatch: (moves) => {
-        const { doc, sceneIdx } = get();
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
         const scene = doc.scenes[sceneIdx];
         const nextNodes = doc.nodes.map((n) => {
           const mv = moves[n.id];
@@ -374,8 +745,8 @@ export const useFlowStore = create<FlowState>()(
           return { ...sc, overrides: nextOv };
         });
         const next = { ...doc, nodes: nextNodes, scenes: nextScenes };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
       },
 
       alignSelectedNodes: (alignMode) => {
@@ -395,8 +766,7 @@ export const useFlowStore = create<FlowState>()(
 
         const moves: Record<string, { x: number; y: number }> = {};
         rects.forEach((r) => {
-          let x = r.x;
-          let y = r.y;
+          let x = r.x, y = r.y;
           if (alignMode === 'left') x = minX;
           else if (alignMode === 'right') x = maxX - r.w;
           else if (alignMode === 'centerX') x = Math.round(cx - r.w / 2);
@@ -417,49 +787,40 @@ export const useFlowStore = create<FlowState>()(
           const def = getDefaultNodeSize(n);
           return { id: n.id, x: n.x ?? 0, y: n.y ?? 0, w: n.w ?? def.w, h: n.h ?? def.h };
         });
-
         const moves: Record<string, { x: number; y: number }> = {};
         if (axis === 'h') {
           rects.sort((a, b) => a.x - b.x);
-          const first = rects[0];
-          const last = rects[rects.length - 1];
-          const totalNodeW = rects.reduce((acc, r) => acc + r.w, 0);
-          const gap = (last.x + last.w - first.x - totalNodeW) / (rects.length - 1);
+          const first = rects[0], last = rects[rects.length - 1];
+          const totalW = rects.reduce((acc, r) => acc + r.w, 0);
+          const gap = (last.x + last.w - first.x - totalW) / (rects.length - 1);
           let cursor = first.x;
-          rects.forEach((r) => {
-            moves[r.id] = { x: Math.round(cursor), y: r.y };
-            cursor += r.w + gap;
-          });
+          rects.forEach((r) => { moves[r.id] = { x: Math.round(cursor), y: r.y }; cursor += r.w + gap; });
         } else {
           rects.sort((a, b) => a.y - b.y);
-          const first = rects[0];
-          const last = rects[rects.length - 1];
-          const totalNodeH = rects.reduce((acc, r) => acc + r.h, 0);
-          const gap = (last.y + last.h - first.y - totalNodeH) / (rects.length - 1);
+          const first = rects[0], last = rects[rects.length - 1];
+          const totalH = rects.reduce((acc, r) => acc + r.h, 0);
+          const gap = (last.y + last.h - first.y - totalH) / (rects.length - 1);
           let cursor = first.y;
-          rects.forEach((r) => {
-            moves[r.id] = { x: r.x, y: Math.round(cursor) };
-            cursor += r.h + gap;
-          });
+          rects.forEach((r) => { moves[r.id] = { x: r.x, y: Math.round(cursor) }; cursor += r.h + gap; });
         }
         get().moveNodesBatch(moves);
         get().notify(axis === 'h' ? '已完成水平等距分布' : '已完成垂直等距分布');
       },
 
       deleteNode: (id) => {
-        const doc = get().doc;
+        const { doc, projects, activeProjectId, navPath } = get();
         const next = {
           ...doc,
           nodes: doc.nodes.filter((n) => n.id !== id),
           edges: doc.edges.filter((e) => e.from !== id && e.to !== id),
         };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
         get().notify('已删除节点');
       },
 
       deleteSelectedNodes: () => {
-        const { doc, selectedNodeIds } = get();
+        const { doc, selectedNodeIds, projects, activeProjectId, navPath } = get();
         if (selectedNodeIds.length === 0) return;
         const drop = new Set(selectedNodeIds);
         const next = {
@@ -467,8 +828,8 @@ export const useFlowStore = create<FlowState>()(
           nodes: doc.nodes.filter((n) => !drop.has(n.id)),
           edges: doc.edges.filter((e) => !drop.has(e.from) && !drop.has(e.to)),
         };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
         get().notify(`已删除 ${drop.size} 个节点`);
       },
 
@@ -500,11 +861,11 @@ export const useFlowStore = create<FlowState>()(
           strokeWidth: 1.3,
           pulse: true,
         };
-        const doc = get().doc;
+        const { doc, projects, activeProjectId, navPath } = get();
         const next = { ...doc, edges: [...doc.edges, edge] };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
         set({
-          projects,
+          projects: nextProjects,
           doc: next,
           connectMode: false,
           connectSourceId: null,
@@ -517,14 +878,14 @@ export const useFlowStore = create<FlowState>()(
       },
 
       updateEdge: (id, patch) => {
-        const doc = get().doc;
+        const { doc, projects, activeProjectId, navPath } = get();
         const next = { ...doc, edges: doc.edges.map((e) => (e.id === id ? { ...e, ...patch } : e)) };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
       },
 
       reverseEdge: (id) => {
-        const doc = get().doc;
+        const { doc, projects, activeProjectId, navPath } = get();
         const next = {
           ...doc,
           edges: doc.edges.map((e) =>
@@ -533,21 +894,21 @@ export const useFlowStore = create<FlowState>()(
               : e
           ),
         };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
         get().notify('已反转连线方向');
       },
 
       deleteEdge: (id) => {
-        const doc = get().doc;
+        const { doc, projects, activeProjectId, navPath } = get();
         const next = { ...doc, edges: doc.edges.filter((e) => e.id !== id) };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, selectedId: null, selectedType: null });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, selectedId: null, selectedType: null });
         get().notify('已删除连线');
       },
 
       addScene: () => {
-        const doc = get().doc;
+        const { doc, projects, activeProjectId, navPath } = get();
         const states: Record<string, NodeVisibility> = {};
         doc.nodes.forEach((n) => { states[n.id] = 'context'; });
         const newScene: FlowScene = {
@@ -560,13 +921,13 @@ export const useFlowStore = create<FlowState>()(
           camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
         };
         const next = { ...doc, scenes: [...doc.scenes, newScene] };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, sceneIdx: next.scenes.length - 1, inspectorTab: 'scene' });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, sceneIdx: next.scenes.length - 1, inspectorTab: 'scene' });
         get().notify('已新建演示分镜');
       },
 
       duplicateScene: () => {
-        const { doc, sceneIdx } = get();
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
         const cur = doc.scenes[sceneIdx];
         if (!cur) return;
         const copy: FlowScene = JSON.parse(JSON.stringify(cur));
@@ -575,42 +936,42 @@ export const useFlowStore = create<FlowState>()(
         const scenes = [...doc.scenes];
         scenes.splice(sceneIdx + 1, 0, copy);
         const next = { ...doc, scenes };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, sceneIdx: sceneIdx + 1 });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, sceneIdx: sceneIdx + 1 });
         get().notify('已复制当前分镜');
       },
 
       deleteScene: () => {
-        const { doc, sceneIdx } = get();
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
         if (doc.scenes.length <= 1) {
           get().notify('至少保留一个分镜');
           return;
         }
         const scenes = doc.scenes.filter((_, i) => i !== sceneIdx);
         const next = { ...doc, scenes };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, sceneIdx: Math.max(0, sceneIdx - 1) });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, sceneIdx: Math.max(0, sceneIdx - 1) });
         get().notify('已删除分镜');
       },
 
       moveScene: (dir) => {
-        const { doc, sceneIdx } = get();
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
         const targetIdx = sceneIdx + dir;
         if (targetIdx < 0 || targetIdx >= doc.scenes.length) return;
         const scenes = [...doc.scenes];
         const [item] = scenes.splice(sceneIdx, 1);
         scenes.splice(targetIdx, 0, item);
         const next = { ...doc, scenes };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, sceneIdx: targetIdx });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next, sceneIdx: targetIdx });
       },
 
       updateCurrentScene: (patch) => {
-        const { doc, sceneIdx } = get();
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
         const scenes = doc.scenes.map((sc, i) => (i === sceneIdx ? { ...sc, ...patch } : sc));
         const next = { ...doc, scenes };
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next });
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
       },
 
       setSceneNodeState: (nodeId, vis) => {
@@ -638,15 +999,15 @@ export const useFlowStore = create<FlowState>()(
 
       runAutoLayout: () => {
         const laid = applyAutoLayout(get().doc, true);
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, laid);
-        set({ projects, doc: laid });
+        const nextProjects = commitDocUpdate(get().projects, get().activeProjectId, get().navPath, laid);
+        set({ projects: nextProjects, doc: laid, panX: 0, panY: 0, zoom: 1 });
         get().notify('已完成 Dagre 自动层次排版');
       },
 
       loadPreset: (name) => {
         const preset = createPresetByKey(name);
-        const projects = syncActiveDoc(get().projects, get().activeProjectId, preset);
-        set({ projects, doc: preset, sceneIdx: 0, selectedId: null, selectedType: null, selectedNodeIds: [] });
+        const nextProjects = commitDocUpdate(get().projects, get().activeProjectId, [], preset);
+        set({ projects: nextProjects, navPath: [], doc: preset, sceneIdx: 0, selectedId: null, selectedType: null, selectedNodeIds: [], panX: 0, panY: 0, zoom: 1 });
         get().notify(`已加载模板：${preset.title}`);
       },
 
@@ -697,7 +1058,7 @@ export const useFlowStore = create<FlowState>()(
       setInspectorTab: (inspectorTab) => set({ inspectorTab }),
       toggleConnectMode: () => set({ connectMode: !get().connectMode, connectSourceId: null }),
       startConnectFrom: (nodeId) => {
-        set({ mode: 'edit', isPlaying: false, connectMode: true, connectSourceId: nodeId });
+        set({ mode: 'edit', activeTool: 'select', isPlaying: false, connectMode: true, connectSourceId: nodeId });
         get().notify('已选起点，请点击目标节点完成连线');
       },
       handleConnectClick: (nodeId) => {

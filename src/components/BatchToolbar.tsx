@@ -8,6 +8,7 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalSpaceAround,
+  Box,
   Eye,
   Sparkles,
   Trash2,
@@ -20,6 +21,7 @@ export const BatchToolbar: React.FC = () => {
     selectedNodeIds,
     alignSelectedNodes,
     distributeSelectedNodes,
+    packSelectedIntoSubCanvas,
     setBatchSceneState,
     deleteSelectedNodes,
   } = useFlowStore();
@@ -32,11 +34,22 @@ export const BatchToolbar: React.FC = () => {
   return (
     <div
       onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
       className="absolute top-3.5 left-1/2 -translate-x-1/2 z-35 inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141419]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl"
     >
-      <span className="text-[11px] font-medium text-sky-300 px-1.5 tabular-nums">
+      <span className="text-[11px] font-medium text-sky-300 px-1.5 tabular-nums whitespace-nowrap">
         已选 {selectedNodeIds.length} 项
       </span>
+
+      <button
+        type="button"
+        title="将选中素材封装为一个可双击进入的子画布模块盒"
+        onClick={() => packSelectedIntoSubCanvas()}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-2.5 py-1 text-[11px] font-semibold hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+      >
+        <Box size={12} /> 封装为子画布
+      </button>
+
       <div className="h-4 w-px bg-white/10 mx-0.5" />
 
       <button type="button" title="左对齐" onClick={() => alignSelectedNodes('left')} className={btnCls}>
@@ -63,52 +76,25 @@ export const BatchToolbar: React.FC = () => {
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />
 
-      <button
-        type="button"
-        title="水平等距分布（需选中 >= 3 项）"
-        disabled={selectedNodeIds.length < 3}
-        onClick={() => distributeSelectedNodes('h')}
-        className={btnCls}
-      >
+      <button type="button" title="水平等距分布" disabled={selectedNodeIds.length < 3} onClick={() => distributeSelectedNodes('h')} className={btnCls}>
         <AlignHorizontalSpaceAround size={14} />
       </button>
-      <button
-        type="button"
-        title="垂直等距分布（需选中 >= 3 项）"
-        disabled={selectedNodeIds.length < 3}
-        onClick={() => distributeSelectedNodes('v')}
-        className={btnCls}
-      >
+      <button type="button" title="垂直等距分布" disabled={selectedNodeIds.length < 3} onClick={() => distributeSelectedNodes('v')} className={btnCls}>
         <AlignVerticalSpaceAround size={14} />
       </button>
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />
 
-      <button
-        type="button"
-        title="批量设为当前分镜高亮"
-        onClick={() => setBatchSceneState('focus')}
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
-      >
+      <button type="button" title="批量设为当前分镜高亮" onClick={() => setBatchSceneState('focus')} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap">
         <Sparkles size={12} /> 高亮
       </button>
-      <button
-        type="button"
-        title="批量设为当前分镜常规"
-        onClick={() => setBatchSceneState('context')}
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
-      >
+      <button type="button" title="批量设为当前分镜常规" onClick={() => setBatchSceneState('context')} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap">
         <Eye size={12} /> 常规
       </button>
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />
 
-      <button
-        type="button"
-        title="批量删除选中节点"
-        onClick={deleteSelectedNodes}
-        className="p-1.5 rounded-md text-red-300 hover:bg-red-500/20 cursor-pointer"
-      >
+      <button type="button" title="批量删除选中节点" onClick={deleteSelectedNodes} className="p-1.5 rounded-md text-red-300 hover:bg-red-500/20 cursor-pointer">
         <Trash2 size={14} />
       </button>
     </div>
