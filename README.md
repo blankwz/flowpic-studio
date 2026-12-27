@@ -1,31 +1,96 @@
 # FlowPic Studio
 
-基于第一性原理设计的交互式架构流程图与分镜形变演示引擎（Vite + React 19 + TypeScript + Tailwind CSS v4 + Framer Motion + Dagre + Zod + Zustand/Zundo）。
+FlowPic Studio 是一款面向架构图、流程图与技术演示的交互式无限画布工具。采用黑曜石暗色极简视觉语言，将静态架构图升级为支持**多场景平滑形变演示**、**嵌套子画布模块盒钻取**以及**零依赖单文件离线导出**的可复用画图工作台。
 
-## 第一性原理架构分层
+## 界面预览
 
-1. **声明式图与分镜中间表示 (`src/schema/flowpic.ts`)**
-   - 图与分镜以 `FlowPicDocument v1.0` 作为唯一真相源（Single Source of Truth），由 **Zod** 统一提供运行时校验、TypeScript 类型推导与 AI 结构化提示词规范。
-   - 拓扑（`nodes`、`edges`）与叙事分镜（`scenes`）彻底解耦：同一份拓扑可通过 `states`（`focus` / `context` / `dim` / `hidden`）、`overrides`（含 9→3×3 网格列数形变与卡片变体切换）与 `camera` 演化出任意数量的演示分镜。
-2. **自动层次排版与正交路由引擎 (`src/engine/layout.ts`, `src/engine/router.ts`)**
-   - 引入工业标准 **`@dagrejs/dagre`**（Sugiyama 分层图算法）：AI 生成或手动导入 JSON 时可直接省略 `x/y` 坐标，引擎自动计算无重叠居中排版，并支持一键智能重排与分镜镜头自动聚焦（Auto-Fit）。
-   - 确定性 90° 圆角正交路径路由器，附带锚点空心圆与 60fps 沿路径流动的光点脉冲。
-3. **状态机与历史栈 (`src/store/useFlowStore.ts`)**
-   - **Zustand + Zundo** 提供原生的 `Ctrl+Z` / `Ctrl+Shift+Z` 撤销重做栈与本地自动持久化。
-4. **AI 原生工作流与多格式导出 (`src/components/AIStudioModal.tsx`, `src/engine/exporter.ts`)**
-   - 支持 **BYOK（OpenAI 兼容接口）一键直出**、**免 Key 一键复制提示词** 与 **Zod 实时校验 JSON 编辑器**。
-   - 支持导出**零依赖单文件独立演示 HTML**、**`.flowpic.json` 源码** 与 **2x 高清 PNG**（`html-to-image`）。
+### 1. 演示模式全景与分镜联动
+支持底部悬浮分镜栏、自动轮播进度条、中英双语旁白以及带流动光点的正交折线连线。
 
-## 本地运行
+![演示模式全景](docs/screenshots/01-present-overview.png)
+
+### 2. 平滑镜头推拉与网格形变
+切换分镜时，节点位置、尺寸、透明度、聚光高亮与网格列数（如 9 列单行平滑形变为 3x3 卡片网格）自动完成物理缓动过渡。
+
+![分镜形变与聚光效果](docs/screenshots/02-present-harnesses.png)
+
+### 3. 无限画布编辑工作台
+支持自由缩放与抓手漫游、左侧素材库、右侧属性检查器、右下角可拖拽缩略小地图、实时间距标尺与磁吸对齐。
+
+![无限画布编辑模式](docs/screenshots/03-edit-canvas.png)
+
+### 4. 全局跨子画布检索（`Ctrl+K`）
+递归索引主画布及所有深层嵌套子画布中的节点、分镜与常用命令，回车即可一键穿透定位并居中聚焦。
+
+![全局命令面板](docs/screenshots/04-command-palette.png)
+
+---
+
+## 核心特性
+
+- **无限画布与流畅手势**：滚轮以光标为中心缩放（20% – 300%）；支持中键按住、空格按住或按 `H` 切换抓手拖动画布；右下角内置可拖拽平移的实时缩略小地图。
+- **嵌套子画布模块盒（Drill-Down）**：框选任意一组节点后一键封装为「子画布模块盒」，双击即可钻取进入独立内部画布继续绘图，按 `Alt+←` / `Esc` 或点击顶部面包屑随时返回；支持 `Ctrl+C` / `Ctrl+X` / `Ctrl+V` 跨层级复制剪切粘贴。
+- **10 种统一美学素材与 1–9 快捷插入**：涵盖服务卡片、条件分支（IF）、存储节点、胶囊起止、文字标题、说明批注、图片节点（支持 `Ctrl+V` 直接粘贴截图并自动压缩）、区域分组框、网格容器与子画布模块盒。
+- **连线与排版**：支持节点四边端口直接拖拽连线、圆角正交折线 / 直角折线 / 贝塞尔曲线 / 直线四种线型、实线 / 虚线 / 点线 / 动态蚂蚁线、开放式箭头与空心端点；内置 Dagre 一键自动排版与拖拽间距标尺。
+- **AI 与 Mermaid 导入**：内置 7 套开箱即用的实战模板（含多智能体嵌套子画布模板），支持粘贴 Mermaid 语法一键转换为 FlowPic 画布，或接入兼容 OpenAI 协议的模型自动生成。
+- **本地大容量持久化**：基于 IndexedDB（`idb-keyval`）自动保存多项目画布，突破浏览器 `localStorage` 5MB 限制，轻松容纳粘贴截图与多层子画布。
+- **全格式导出**：
+  - **独立可播放 HTML**：零依赖单文件，完整保留动画、分镜切换与嵌套子画布双击钻取能力。
+  - **60fps 演示视频（WebM）**：一键录制演示过程并下载。
+  - **矢量 SVG / 高清 2x PNG / JSON 源码**：无损贴入 PPT、Figma、文档或纳入 Git 版本管理。
+
+---
+
+## 快速开始
+
+### 环境要求
+- Node.js 18+
+
+### Windows 一键启动
+双击项目根目录的 `start.cmd`，脚本会自动检查依赖、启动本地服务并打开浏览器。
+
+### 命令行启动
 
 ```bash
+git clone https://github.com/blankwz/flowpic-studio.git
+cd flowpic-studio
 npm install
 npm run dev
 ```
 
-生产构建与类型检查：
+生产构建：
 
 ```bash
-npm run typecheck
 npm run build
+npm run preview
 ```
+
+---
+
+## 常用快捷键
+
+| 快捷键 | 说明 |
+| --- | --- |
+| `鼠标滚轮` | 以光标为中心缩放无限画布 |
+| `中键按住` / `Space 按住` / `H` | 抓手拖动画布（按 `V` 切回选择指针） |
+| `1` – `9`, `0` | 编辑态快速插入对应素材（卡片、分支、存储、胶囊、文字、批注、图片、分组、网格、模块盒） |
+| `Ctrl+K` | 打开全局命令面板（跨子画布搜索并定位节点） |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | 跨层级复制、剪切、粘贴节点（无内部节点时 `Ctrl+V` 直接粘贴系统截图） |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | 撤销 / 重做 |
+| `Ctrl+A` | 全选当前画布节点 |
+| `双击模块盒` / `Alt+←` | 钻取进入子画布 / 返回上一层画布 |
+| `F` | 编辑态重置画布视角 / 演示态切换全屏 |
+| `Space` / `←` `→` | 演示态暂停或继续播放 / 切换上一个或下一个分镜 |
+| `?` | 打开快捷键总览面板 |
+
+---
+
+## 技术栈
+
+- **前端框架**：React 19 + TypeScript + Vite 6 + Tailwind CSS v4
+- **动效与图形**：Framer Motion + `@dagrejs/dagre` + `lucide-react` + `html-to-image`
+- **状态与存储**：Zustand + Zundo（撤销/重做）+ Zod（Schema 校验）+ `idb-keyval`（IndexedDB）
+
+## License
+
+MIT
