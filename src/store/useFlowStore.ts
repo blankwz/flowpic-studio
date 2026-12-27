@@ -57,19 +57,25 @@ function loadInitialProjects(): { projects: ProjectEntry[]; activeId: string } {
   return { projects: [initial], activeId: initial.id };
 }
 
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
 function persistProjects(projects: ProjectEntry[], activeId: string) {
-  // Primary persistence: IndexedDB (handles large embedded images & deep sub-canvases)
-  void saveProjectsToIDB(projects, activeId);
-  // Best-effort lightweight mirror to localStorage
-  try {
-    localStorage.setItem(ACTIVE_ID_KEY, activeId);
-    const json = JSON.stringify(projects);
-    if (json.length < 3_500_000) {
-      localStorage.setItem(PROJECTS_KEY, json);
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    // Primary persistence: IndexedDB (handles large embedded images & deep sub-canvases)
+    void saveProjectsToIDB(projects, activeId);
+    // Best-effort lightweight mirror to localStorage
+    try {
+      localStorage.setItem(ACTIVE_ID_KEY, activeId);
+      const json = JSON.stringify(projects);
+      if (json.length < 3_500_000) {
+        localStorage.setItem(PROJECTS_KEY, json);
+      }
+    } catch {
+      // ignore quota errors since IndexedDB is primary
     }
-  } catch {
-    // ignore quota errors since IndexedDB is primary
-  }
+  }, 300);
 }
 
 export function loadAIConfig(): AIConfig {
@@ -443,6 +449,7 @@ export const useFlowStore = create<FlowState>()(
             doc: active.doc,
             sceneIdx: 0,
           });
+          useFlowStore.temporal.getState().clear();
         } else {
           // Seed IndexedDB with current initial/migrated projects
           void saveProjectsToIDB(get().projects, get().activeProjectId);
@@ -496,6 +503,7 @@ export const useFlowStore = create<FlowState>()(
           panY: 0,
           zoom: 1,
         });
+        useFlowStore.temporal.getState().clear();
         get().notify(`已进入子画布：${node.title}（按 Alt+← 或顶部面包屑返回）`);
       },
 
@@ -518,6 +526,7 @@ export const useFlowStore = create<FlowState>()(
           panY: 0,
           zoom: 1,
         });
+        useFlowStore.temporal.getState().clear();
         get().notify(nextPath.length === 0 ? `已返回主画布：${targetDoc.title}` : `已返回：${targetDoc.title}`);
       },
 
@@ -548,6 +557,7 @@ export const useFlowStore = create<FlowState>()(
           panY: nextPanY,
           zoom: targetZoom,
         });
+        useFlowStore.temporal.getState().clear();
         get().notify(`已定位至：${node.title}`);
       },
 
@@ -739,6 +749,7 @@ export const useFlowStore = create<FlowState>()(
           mode: presetKey === 'blank' ? 'edit' : 'present',
           isPlaying: presetKey !== 'blank',
         });
+        useFlowStore.temporal.getState().clear();
         get().notify(`已新建画布：${rawDoc.title}`);
       },
 
@@ -758,6 +769,7 @@ export const useFlowStore = create<FlowState>()(
           panY: 0,
           zoom: 1,
         });
+        useFlowStore.temporal.getState().clear();
         get().notify(`已切换到：${target.doc.title}`);
       },
 

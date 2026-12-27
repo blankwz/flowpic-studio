@@ -5,3 +5,4 @@ _frames/
 .DS_Store
 .env
 .env.local
+tsconfig.tsbuildinfo

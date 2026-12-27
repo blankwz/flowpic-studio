@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { FlowIcon } from './BrandIcons';
@@ -6,10 +6,12 @@ import { FlowIcon } from './BrandIcons';
 export const SceneDock: React.FC = () => {
   const { doc, sceneIdx, mode, isPlaying, setSceneIdx, nextScene, addScene } = useFlowStore();
   const [progress, setProgress] = useState(0);
+  const progressRef = useRef(0);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
 
   useEffect(() => {
+    progressRef.current = 0;
     setProgress(0);
   }, [sceneIdx, doc]);
 
@@ -22,14 +24,15 @@ export const SceneDock: React.FC = () => {
     const tick = (ts: number) => {
       const dt = Math.min(100, ts - last);
       last = ts;
-      setProgress((prev) => {
-        const next = prev + dt / dur;
-        if (next >= 1) {
-          nextScene();
-          return 0;
-        }
-        return next;
-      });
+      const next = progressRef.current + dt / dur;
+      if (next >= 1) {
+        progressRef.current = 0;
+        setProgress(0);
+        nextScene();
+      } else {
+        progressRef.current = next;
+        setProgress(next);
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);

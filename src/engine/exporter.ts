@@ -97,12 +97,13 @@ export async function startPresentationRecording(
  */
 export function exportStandaloneHTML(doc: FlowPicDocument) {
   const safeJson = JSON.stringify(doc).replace(/<\/script>/gi, '<\\/script>');
+  const safeTitle = String(doc.title || 'FlowPic').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>${doc.title} — FlowPic Presentation</title>
+<title>${safeTitle} — FlowPic Presentation</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #09090b; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei", sans-serif; }
@@ -188,6 +189,19 @@ function syncHeader() {
 function scale() { const r = vp.getBoundingClientRect(); const k = Math.min((r.width-24)/1280, (r.height-110)/610, 1.18); sc.style.transform = 'translateY(-28px) scale(' + k + ')'; }
 window.addEventListener('resize', scale); scale();
 function eff(n, s) { const ov = (s.overrides && s.overrides[n.id]) || {}; return Object.assign({}, n, ov, { vis: (s.states && s.states[n.id]) || 'context' }); }
+function esc(v) { return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function resolveCam(nodes, s) {
+  const c = s.camera || {scale:1,tx:0,ty:0};
+  if (!c.autoFit) return c;
+  const vis = nodes.filter(n => n.vis !== 'hidden');
+  if (!vis.length) return {scale:1,tx:0,ty:0};
+  let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+  vis.forEach(n => { minX=Math.min(minX,n.x); maxX=Math.max(maxX,n.x+n.w); minY=Math.min(minY,n.y); maxY=Math.max(maxY,n.y+n.h); });
+  const bw = Math.max(240, maxX - minX + 120), bh = Math.max(180, maxY - minY + 120);
+  const k = Math.min(1.25, Math.max(0.55, Math.min(1280 / bw, 560 / bh)));
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  return { scale: k, tx: (640 - cx) * k, ty: (275 - cy) * k };
+}
 function port(n, p, o) { o = o ?? 0.5; if(p==='top') return {x:n.x+n.w*o,y:n.y}; if(p==='bottom') return {x:n.x+n.w*o,y:n.y+n.h}; if(p==='left') return {x:n.x,y:n.y+n.h*o}; return {x:n.x+n.w,y:n.y+n.h*o}; }
 function pathD(a, b, curve) {
   if(curve==='straight') return 'M '+a.x+' '+a.y+' L '+b.x+' '+b.y;
@@ -234,21 +248,21 @@ function render() {
     d.style.left=e.x+'px'; d.style.top=e.y+'px'; d.style.width=e.w+'px'; d.style.height=e.h+'px';
     d.style.cursor = e.type==='subcanvas' && e.subDoc ? 'pointer' : '';
     d.ondblclick = e.type==='subcanvas' && e.subDoc ? function(){ enterSub(e.subDoc); } : null;
-    if(e.type==='group') d.innerHTML='<div class="box grp" style="'+st+'"><div class="glbl">'+e.title+'</div></div>';
-    else if(e.type==='decision') d.innerHTML='<div class="box card" style="'+st+'"><div style="display:flex;align-items:center;gap:10px;"><div style="width:18px;height:18px;border:1px solid rgba(255,255,255,0.22);border-radius:4px;transform:rotate(45deg);flex-shrink:0;"></div><div><div class="t" style="font-size:13px">'+e.title+'</div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div></div><div class="badge">IF</div></div>';
-    else if(e.type==='database') d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:8px;right:8px;bottom:-5px;height:10px;border:1px solid '+bc+';border-top:none;border-radius:0 0 10px 10px;background:#0e0e11;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13px">'+e.title+'</div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div><div class="badge">'+(e.badge||'Storage')+'</div></div></div>';
-    else if(e.type==='pill') d.innerHTML='<div class="box pill" style="'+st+'"><div class="t" style="font-size:12.5px;font-weight:500;">'+e.title+'</div></div>';
-    else if(e.type==='note') d.innerHTML='<div class="box note" style="'+st+'"><div style="display:flex;justify-content:space-between;align-items:center;"><div class="t" style="font-size:11.5px">'+e.title+'</div><span style="font-size:9.5px;color:#71717a;letter-spacing:0.08em;">NOTE</span></div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div>';
-    else if(e.type==='text') d.innerHTML='<div style="width:100%;height:100%;display:flex;align-items:center;font-weight:600;color:'+pal.p+';font-size:'+(e.fontSize||18)+'px;">'+e.title+'</div>';
-    else if(e.type==='image') d.innerHTML='<div class="box" style="'+st+'border-radius:13px;flex-direction:column;background:#121216;">'+(e.imageUrl?'<img src="'+e.imageUrl+'" style="width:100%;flex:1;min-height:0;object-fit:'+(e.imageFit||'cover')+';"/>':'<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#71717a;font-size:11px;">IMG</div>')+'<div style="padding:6px 12px;border-top:1px solid rgba(255,255,255,0.06);font-size:11.5px;">'+e.title+'</div></div>';
+    if(e.type==='group') d.innerHTML='<div class="box grp" style="'+st+'"><div class="glbl">'+esc(e.title)+'</div></div>';
+    else if(e.type==='decision') d.innerHTML='<div class="box card" style="'+st+'"><div style="display:flex;align-items:center;gap:10px;"><div style="width:18px;height:18px;border:1px solid rgba(255,255,255,0.22);border-radius:4px;transform:rotate(45deg);flex-shrink:0;"></div><div><div class="t" style="font-size:13px">'+esc(e.title)+'</div>'+(e.subtitle?'<div class="s">'+esc(e.subtitle)+'</div>':'')+'</div></div><div class="badge">IF</div></div>';
+    else if(e.type==='database') d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:8px;right:8px;bottom:-5px;height:10px;border:1px solid '+bc+';border-top:none;border-radius:0 0 10px 10px;background:#0e0e11;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13px">'+esc(e.title)+'</div>'+(e.subtitle?'<div class="s">'+esc(e.subtitle)+'</div>':'')+'</div><div class="badge">'+esc(e.badge||'Storage')+'</div></div></div>';
+    else if(e.type==='pill') d.innerHTML='<div class="box pill" style="'+st+'"><div class="t" style="font-size:12.5px;font-weight:500;">'+esc(e.title)+'</div></div>';
+    else if(e.type==='note') d.innerHTML='<div class="box note" style="'+st+'"><div style="display:flex;justify-content:space-between;align-items:center;"><div class="t" style="font-size:11.5px">'+esc(e.title)+'</div><span style="font-size:9.5px;color:#71717a;letter-spacing:0.08em;">NOTE</span></div>'+(e.subtitle?'<div class="s">'+esc(e.subtitle)+'</div>':'')+'</div>';
+    else if(e.type==='text') d.innerHTML='<div style="width:100%;height:100%;display:flex;align-items:center;font-weight:600;color:'+pal.p+';font-size:'+(e.fontSize||18)+'px;">'+esc(e.title)+'</div>';
+    else if(e.type==='image') d.innerHTML='<div class="box" style="'+st+'border-radius:13px;flex-direction:column;background:#121216;">'+(e.imageUrl?'<img src="'+esc(e.imageUrl)+'" style="width:100%;flex:1;min-height:0;object-fit:'+(e.imageFit==='contain'?'contain':'cover')+';"/>':'<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#71717a;font-size:11px;">IMG</div>')+'<div style="padding:6px 12px;border-top:1px solid rgba(255,255,255,0.06);font-size:11.5px;">'+esc(e.title)+'</div></div>';
     else if(e.type==='subcanvas') {
-      d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:12px;right:12px;top:-5px;height:8px;border:1px solid '+bc+';border-bottom:none;border-radius:9px 9px 0 0;background:#111116;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13.5px">'+e.title+'</div><div class="s">'+(e.subDoc?e.subDoc.nodes.length+' 节点 · 双击进入子画布':(e.subtitle||'子画布模块'))+'</div></div><button class="badge" style="cursor:pointer;color:#e4e4e7;" data-enter="1">进入</button></div></div>';
+      d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:12px;right:12px;top:-5px;height:8px;border:1px solid '+bc+';border-bottom:none;border-radius:9px 9px 0 0;background:#111116;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13.5px">'+esc(e.title)+'</div><div class="s">'+(e.subDoc?e.subDoc.nodes.length+' 节点 · 双击进入子画布':esc(e.subtitle||'子画布模块'))+'</div></div><button class="badge" style="cursor:pointer;color:#e4e4e7;" data-enter="1">进入</button></div></div>';
       const eb = d.querySelector('[data-enter]'); if (eb && e.subDoc) eb.onclick = function(ev){ ev.stopPropagation(); enterSub(e.subDoc); };
     }
-    else if(e.type==='grid-group') d.innerHTML='<div class="box gbox" style="'+st+'"><div style="font-size:11.5px;text-align:center;color:#d4d4d8;">'+e.title+' ('+(e.items||[]).length+')</div>'+(e.variant==='compact'?'':'<div class="gitems" style="grid-template-columns:repeat('+(e.cols||3)+',1fr)">'+(e.items||[]).map(i=>'<div class="gitem"><div class="t" style="font-size:11.5px">'+i.title+'</div><div class="s" style="font-size:9.5px">'+(i.sub||'')+'</div></div>').join('')+'</div>')+'</div>';
-    else d.innerHTML='<div class="box card '+(e.variant||'')+'" style="'+st+'"><div><div class="t">'+e.title+'</div>'+(e.subtitle&&e.variant!=='compact'?'<div class="s">'+e.subtitle+'</div>':'')+'</div>'+(e.badge&&e.variant!=='compact'&&e.variant!=='vertical'?'<div class="badge">'+e.badge+'</div>':'')+'</div>';
+    else if(e.type==='grid-group') d.innerHTML='<div class="box gbox" style="'+st+'"><div style="font-size:11.5px;text-align:center;color:#d4d4d8;">'+esc(e.title)+' ('+(e.items||[]).length+')</div>'+(e.variant==='compact'?'':'<div class="gitems" style="grid-template-columns:repeat('+(e.cols||3)+',1fr)">'+(e.items||[]).map(i=>'<div class="gitem"><div class="t" style="font-size:11.5px">'+esc(i.title)+'</div><div class="s" style="font-size:9.5px">'+esc(i.sub||'')+'</div></div>').join('')+'</div>')+'</div>';
+    else d.innerHTML='<div class="box card '+(e.variant||'')+'" style="'+st+'"><div><div class="t">'+esc(e.title)+'</div>'+(e.subtitle&&e.variant!=='compact'?'<div class="s">'+esc(e.subtitle)+'</div>':'')+'</div>'+(e.badge&&e.variant!=='compact'&&e.variant!=='vertical'?'<div class="badge">'+esc(e.badge)+'</div>':'')+'</div>';
   });
-  const c = s.camera || {scale:1,tx:0,ty:0};
+  const c = resolveCam(Array.from(map.values()), s);
   cam.style.transform = 'translate('+(c.tx||0)+'px,'+(c.ty||0)+'px) scale('+(c.scale||1)+')';
   const edges = (DOC.edges||[]).concat(s.extraEdges||[]); pulses = [];
   const defs = '<defs>'+Object.keys(PAL).map(k=>'<marker id="a-'+k+'" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 2 2 L 7.5 5 L 2 8" fill="none" stroke="'+PAL[k].p+'" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>').join('')+'</defs>';
@@ -260,9 +274,9 @@ function render() {
     const ss = ed.strokeStyle||(ed.dashed?'dashed':'solid');
     const da = ss==='dashed'?'6 4':ss==='dotted'?'2 4':ss==='animated-dash'?'6 6':'';
     if(!dim && ed.pulse!==false) pulses.push({p:'ep'+i, c:'ec'+i, o:(i*0.23)%1});
-    return '<g opacity="'+(dim?0.14:0.88)+'"><path id="ep'+i+'" d="'+d+'" fill="none" stroke="'+pal.e+'" stroke-width="'+(ed.strokeWidth||1.35)+'" '+(da?'stroke-dasharray="'+da+'"':'')+' class="'+(ss==='animated-dash'?'anim-dash':'')+'" '+(ed.markerEnd==='arrow'?'marker-end="url(#a-'+ck+')"':'')+'/>'+((ed.markerStart||'dot')==='dot'?'<circle cx="'+p1.x+'" cy="'+p1.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+((ed.markerEnd||'dot')==='dot'?'<circle cx="'+p2.x+'" cy="'+p2.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+(!dim&&ed.pulse!==false?'<circle id="ec'+i+'" cx="'+p1.x+'" cy="'+p1.y+'" r="2.5" fill="'+pal.p+'"/>':'')+(ed.label?'<text x="'+((p1.x+p2.x)/2)+'" y="'+((p1.y+p2.y)/2-4)+'" fill="#a1a1aa" font-size="11" text-anchor="middle">'+ed.label+'</text>':'')+'</g>';
+    return '<g opacity="'+(dim?0.14:0.88)+'"><path id="ep'+i+'" d="'+d+'" fill="none" stroke="'+pal.e+'" stroke-width="'+(ed.strokeWidth||1.35)+'" '+(da?'stroke-dasharray="'+da+'"':'')+' class="'+(ss==='animated-dash'?'anim-dash':'')+'" '+(ed.markerEnd==='arrow'?'marker-end="url(#a-'+ck+')"':'')+'/>'+((ed.markerStart||'dot')==='dot'?'<circle cx="'+p1.x+'" cy="'+p1.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+((ed.markerEnd||'dot')==='dot'?'<circle cx="'+p2.x+'" cy="'+p2.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+(!dim&&ed.pulse!==false?'<circle id="ec'+i+'" cx="'+p1.x+'" cy="'+p1.y+'" r="2.5" fill="'+pal.p+'"/>':'')+(ed.label?'<text x="'+((p1.x+p2.x)/2)+'" y="'+((p1.y+p2.y)/2-4)+'" fill="#a1a1aa" font-size="11" text-anchor="middle">'+esc(ed.label)+'</text>':'')+'</g>';
   }).join('');
-  tabs.innerHTML = DOC.scenes.map((x, i) => '<button class="tab '+(i===idx?'active':'')+'" onclick="go('+i+')">'+x.label+'</button>').join('');
+  tabs.innerHTML = DOC.scenes.map((x, i) => '<button class="tab '+(i===idx?'active':'')+'" onclick="go('+i+')">'+esc(x.label)+'</button>').join('');
   czh.textContent = s.captionZh||''; cen.textContent = s.captionEn||'';
 }
 window.go = function(i){ idx = i; prog = 0; render(); };

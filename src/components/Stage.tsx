@@ -233,13 +233,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     if (!vp) return;
     const rect = vp.getBoundingClientRect();
     const cursorX = e.clientX - rect.left - rect.width / 2;
-    const cursorY = e.clientY - rect.top - rect.height / 2 + 24;
+    const cursorY = e.clientY - rect.top - (rect.height / 2 - 24);
 
     const factor = e.deltaY < 0 ? 1.09 : 0.92;
     const nextZoom = Math.max(0.2, Math.min(3.0, Number((zoom * factor).toFixed(3))));
     const ratio = nextZoom / zoom;
     const nextPanX = cursorX - (cursorX - panX) * ratio;
-    const nextPanY = cursorY - (cursorY - panY) * ratio - 24;
+    const nextPanY = cursorY - (cursorY - panY) * ratio;
     setViewport(nextPanX, nextPanY, nextZoom);
   };
 
@@ -393,6 +393,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     });
 
     let moved = false;
+    let pausedHistory = false;
     const activeSet = new Set(activeIds);
     const others = effectiveNodes.filter((n) => !activeSet.has(n.id) && n.vis !== 'hidden' && n.type !== 'group');
 
@@ -400,7 +401,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
       const rawDx = ev.clientX - startX;
       const rawDy = ev.clientY - startY;
       if (!moved && Math.hypot(rawDx, rawDy) < 3) return;
-      if (!moved) {
+      const isFirstMove = !moved;
+      if (isFirstMove) {
         moved = true;
         setDraggingIds(new Set(activeIds));
       }
@@ -478,9 +480,19 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
         setGuides({ x: snapX, y: snapY, spacings });
         moveOrResizeNode(node.id, { x: nx, y: ny });
       }
+
+      // Pause zundo after recording the initial pre-drag snapshot so the whole drag collapses to 1 undo step
+      if (isFirstMove && !pausedHistory) {
+        useFlowStore.temporal.getState().pause();
+        pausedHistory = true;
+      }
     };
 
     const onUp = () => {
+      if (pausedHistory) {
+        useFlowStore.temporal.getState().resume();
+        pausedHistory = false;
+      }
       if (moved) {
         setDraggingIds(new Set());
         setGuides({ x: null, y: null, spacings: [] });
