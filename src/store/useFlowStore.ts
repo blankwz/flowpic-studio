@@ -32,7 +32,6 @@ function loadInitialProjects(): { projects: ProjectEntry[]; activeId: string } {
         return { projects: list, activeId: active.id };
       }
     }
-    // Migrate legacy v2 single doc if present
     const legacy = localStorage.getItem(LEGACY_DOC_KEY);
     if (legacy) {
       const parsed = JSON.parse(legacy) as FlowPicDocument;
@@ -99,13 +98,11 @@ interface FlowState {
   connectSourceId: string | null;
   toast: string | null;
 
-  // Project library actions
   createProject: (presetKey: PresetKey, customDoc?: FlowPicDocument) => void;
   switchProject: (projectId: string) => void;
   duplicateProject: (projectId: string) => void;
   deleteProject: (projectId: string) => void;
 
-  // Document mutations (tracked by Zundo undo/redo)
   setDoc: (next: FlowPicDocument, resetScene?: boolean) => void;
   updateDocMeta: (patch: Partial<Pick<FlowPicDocument, 'title' | 'subtitle' | 'autoPlayMs' | 'logo'>>) => void;
   addNode: (type: FlowNode['type']) => void;
@@ -130,7 +127,6 @@ interface FlowState {
   runAutoLayout: () => void;
   loadPreset: (name: PresetKey) => void;
 
-  // UI state actions
   setSceneIdx: (idx: number) => void;
   nextScene: () => void;
   prevScene: () => void;
@@ -171,11 +167,7 @@ export const useFlowStore = create<FlowState>()(
 
       createProject: (presetKey, customDoc) => {
         const rawDoc = customDoc ? applyAutoLayout(customDoc, false) : createPresetByKey(presetKey);
-        const entry: ProjectEntry = {
-          id: `proj_${Date.now()}`,
-          updatedAt: Date.now(),
-          doc: rawDoc,
-        };
+        const entry: ProjectEntry = { id: `proj_${Date.now()}`, updatedAt: Date.now(), doc: rawDoc };
         const projects = [entry, ...get().projects];
         persistProjects(projects, entry.id);
         set({
@@ -195,13 +187,7 @@ export const useFlowStore = create<FlowState>()(
         const target = get().projects.find((p) => p.id === projectId);
         if (!target) return;
         persistProjects(get().projects, projectId);
-        set({
-          activeProjectId: projectId,
-          doc: target.doc,
-          sceneIdx: 0,
-          selectedType: null,
-          selectedId: null,
-        });
+        set({ activeProjectId: projectId, doc: target.doc, sceneIdx: 0, selectedType: null, selectedId: null });
         get().notify(`已切换到：${target.doc.title}`);
       },
 
@@ -210,11 +196,7 @@ export const useFlowStore = create<FlowState>()(
         if (!orig) return;
         const copyDoc: FlowPicDocument = JSON.parse(JSON.stringify(orig.doc));
         copyDoc.title = `${copyDoc.title} 副本`;
-        const entry: ProjectEntry = {
-          id: `proj_${Date.now()}`,
-          updatedAt: Date.now(),
-          doc: copyDoc,
-        };
+        const entry: ProjectEntry = { id: `proj_${Date.now()}`, updatedAt: Date.now(), doc: copyDoc };
         const projects = [entry, ...get().projects];
         persistProjects(projects, entry.id);
         set({ projects, activeProjectId: entry.id, doc: copyDoc, sceneIdx: 0, selectedType: null, selectedId: null });
@@ -230,14 +212,7 @@ export const useFlowStore = create<FlowState>()(
         const remaining = projects.filter((p) => p.id !== projectId);
         const nextActive = projectId === activeProjectId ? remaining[0] : remaining.find((p) => p.id === activeProjectId) ?? remaining[0];
         persistProjects(remaining, nextActive.id);
-        set({
-          projects: remaining,
-          activeProjectId: nextActive.id,
-          doc: nextActive.doc,
-          sceneIdx: 0,
-          selectedType: null,
-          selectedId: null,
-        });
+        set({ projects: remaining, activeProjectId: nextActive.id, doc: nextActive.doc, sceneIdx: 0, selectedType: null, selectedId: null });
         get().notify('已删除画布项目');
       },
 
@@ -267,27 +242,38 @@ export const useFlowStore = create<FlowState>()(
 
       addNodeAt: (type, cx, cy) => {
         const id = `node_${Date.now()}`;
+        const snap = (v: number) => Math.round(v / 8) * 8;
         let node: FlowNode;
+
         if (type === 'group') {
-          const w = 640;
-          const h = 280;
-          node = { id, type: 'group', title: '安全区域 Zone', icon: 'lock', accent: 'neutral', x: Math.round((cx - w / 2) / 8) * 8, y: Math.round((cy - h / 2) / 8) * 8, w, h };
+          const w = 640, h = 280;
+          node = { id, type: 'group', title: '安全区域 Zone', icon: 'lock', accent: 'neutral', borderStyle: 'dashed', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
         } else if (type === 'grid-group') {
-          const w = 640;
-          const h = 120;
+          const w = 640, h = 120;
           node = {
-            id, type: 'grid-group', title: '工具集合 Tools', icon: 'terminal', accent: 'neutral',
-            x: Math.round((cx - w / 2) / 8) * 8, y: Math.round((cy - h / 2) / 8) * 8, w, h, cols: 3,
+            id, type: 'grid-group', title: '工具集合 Tools', icon: 'terminal', accent: 'neutral', borderStyle: 'solid', status: 'none',
+            x: snap(cx - w / 2), y: snap(cy - h / 2), w, h, cols: 3,
             items: [
               { title: 'Module A', sub: '模块 A', icon: 'codex' },
               { title: 'Module B', sub: '模块 B', icon: 'claude' },
               { title: 'Module C', sub: '模块 C', icon: 'gemini' },
             ],
           };
+        } else if (type === 'decision') {
+          const w = 184, h = 96;
+          node = { id, type: 'decision', title: '条件判断?', subtitle: 'Yes / No', icon: 'git-branch', accent: 'amber', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+        } else if (type === 'database') {
+          const w = 224, h = 84;
+          node = { id, type: 'database', title: 'PostgreSQL', subtitle: '主存储 · Primary DB', icon: 'database', accent: 'sky', borderStyle: 'solid', status: 'online', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+        } else if (type === 'pill') {
+          const w = 184, h = 44;
+          node = { id, type: 'pill', title: 'Start / Trigger', icon: 'zap', accent: 'emerald', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+        } else if (type === 'note') {
+          const w = 248, h = 88;
+          node = { id, type: 'note', title: '架构批注 Note', subtitle: '记录关键设计权衡、SLA 指标或注意事项。', icon: 'file-text', accent: 'amber', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
         } else {
-          const w = 272;
-          const h = 64;
-          node = { id, type: 'card', title: '新节点 Node', subtitle: '双击可直接改字', icon: 'server', accent: 'neutral', badge: 'Service', x: Math.round((cx - w / 2) / 8) * 8, y: Math.round((cy - h / 2) / 8) * 8, w, h };
+          const w = 272, h = 64;
+          node = { id, type: 'card', title: '新节点 Node', subtitle: '双击可直接改字', icon: 'server', accent: 'neutral', borderStyle: 'solid', status: 'none', badge: 'Service', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
         }
 
         const { doc, sceneIdx } = get();
@@ -298,7 +284,7 @@ export const useFlowStore = create<FlowState>()(
         const next = { ...doc, nodes: [...doc.nodes, node], scenes };
         const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
         set({ projects, doc: next, selectedType: 'node', selectedId: id, inspectorTab: 'element' });
-        get().notify('已添加节点，双击改字或拖拽边缘锚点连线');
+        get().notify('已添加素材节点');
       },
 
       duplicateNode: (id) => {
@@ -381,6 +367,12 @@ export const useFlowStore = create<FlowState>()(
           toPort,
           label: '',
           dashed: false,
+          strokeStyle: 'solid',
+          curve: 'orthogonal',
+          markerStart: 'dot',
+          markerEnd: 'arrow',
+          color: 'neutral',
+          strokeWidth: 1.35,
           pulse: true,
         };
         const doc = get().doc;
@@ -395,7 +387,7 @@ export const useFlowStore = create<FlowState>()(
           selectedId: edge.id,
           inspectorTab: 'element',
         });
-        get().notify('已创建正交连线');
+        get().notify('已创建连线');
       },
 
       updateEdge: (id, patch) => {
@@ -431,9 +423,7 @@ export const useFlowStore = create<FlowState>()(
       addScene: () => {
         const doc = get().doc;
         const states: Record<string, NodeVisibility> = {};
-        doc.nodes.forEach((n) => {
-          states[n.id] = 'context';
-        });
+        doc.nodes.forEach((n) => { states[n.id] = 'context'; });
         const newScene: FlowScene = {
           id: `scene_${Date.now()}`,
           icon: 'layers',
@@ -507,9 +497,7 @@ export const useFlowStore = create<FlowState>()(
       focusOnlyNodeInScene: (nodeId) => {
         const { doc } = get();
         const states: Record<string, NodeVisibility> = {};
-        doc.nodes.forEach((n) => {
-          states[n.id] = n.id === nodeId ? 'focus' : 'dim';
-        });
+        doc.nodes.forEach((n) => { states[n.id] = n.id === nodeId ? 'focus' : 'dim'; });
         get().updateCurrentScene({ states });
         get().notify('已设为仅高亮当前节点');
       },
@@ -517,9 +505,7 @@ export const useFlowStore = create<FlowState>()(
       resetAllNodesVisibleInScene: () => {
         const { doc } = get();
         const states: Record<string, NodeVisibility> = {};
-        doc.nodes.forEach((n) => {
-          states[n.id] = 'context';
-        });
+        doc.nodes.forEach((n) => { states[n.id] = 'context'; });
         get().updateCurrentScene({ states });
         get().notify('已恢复全员常规显示');
       },

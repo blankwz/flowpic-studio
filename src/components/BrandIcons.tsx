@@ -1,22 +1,44 @@
 import React from 'react';
 import {
   Activity,
+  AlertTriangle,
+  Bell,
+  Bot,
   Box,
+  Brain,
+  CheckCircle2,
+  Clock,
   Cloud,
+  Code2,
   Cpu,
   Database,
+  FileText,
+  Flame,
+  Folder,
+  Gauge,
   GitBranch,
+  GitMerge,
   Globe,
+  HardDrive,
   Key,
   Layers,
   LayoutGrid,
   Lock,
+  Mail,
+  MessageSquare,
   Monitor,
+  Network,
+  Package,
+  Router,
+  Search,
   Server,
   Shield,
   Smartphone,
   Terminal,
+  User,
+  Users,
   Webhook,
+  Wifi,
   Workflow,
   Zap,
 } from 'lucide-react';
@@ -51,6 +73,22 @@ const CUSTOM_BRAND_ICONS: Record<string, (size: number) => React.ReactNode> = {
   apple: (s) => (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="#f4f4f5">
       <path d="M16.4 12.6c0-2 1.6-3 1.7-3.1-1-1.4-2.4-1.6-3-1.6-1.2-.1-2.5.8-3.1.8-.6 0-1.6-.8-2.7-.8-1.4 0-2.7.8-3.4 2.1-1.5 2.5-.4 6.3 1 8.4.7 1 1.5 2.2 2.6 2.1 1 0 1.4-.7 2.7-.7 1.3 0 1.6.7 2.7.7 1.1 0 1.8-1 2.5-2 .8-1.1 1.1-2.2 1.1-2.3 0-.1-2.1-.8-2.1-3.6zM14.3 6.5c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2z" />
+    </svg>
+  ),
+  docker: (s) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="10" width="4" height="3" />
+      <rect x="8" y="10" width="4" height="3" />
+      <rect x="13" y="10" width="4" height="3" />
+      <rect x="8" y="6" width="4" height="3" />
+      <path d="M2 14h18c-.5 4-4 6-9 6-5.5 0-9-2.5-9-6z" />
+    </svg>
+  ),
+  k8s: (s) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="12 2 20 7 20 17 12 22 4 17 4 7 12 2" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2v7M20 7l-5.5 3.5M20 17l-5.5-3.5M12 22v-7M4 17l5.5-3.5M4 7l5.5 3.5" />
     </svg>
   ),
   codex: (s) => (
@@ -124,12 +162,13 @@ const CUSTOM_BRAND_ICONS: Record<string, (size: number) => React.ReactNode> = {
 };
 
 export const AVAILABLE_ICONS = [
-  'netbird', 'orca', 'forcas', 'linux', 'apple',
-  'codex', 'claude', 'gemini', 'opencode', 'kimi',
-  'mcode', 'dim', 'deepseek', 'pi', 'memory',
-  'server', 'database', 'cloud', 'monitor', 'phone',
-  'workflow', 'cpu', 'terminal', 'shield', 'lock',
-  'zap', 'globe', 'layers', 'grid', 'box', 'activity', 'git-branch', 'webhook', 'key',
+  'netbird', 'orca', 'forcas', 'linux', 'apple', 'docker', 'k8s',
+  'codex', 'claude', 'gemini', 'opencode', 'kimi', 'mcode', 'dim', 'deepseek', 'pi', 'memory',
+  'bot', 'brain', 'server', 'database', 'hard-drive', 'cloud', 'monitor', 'phone',
+  'workflow', 'cpu', 'terminal', 'code', 'shield', 'lock', 'key',
+  'zap', 'globe', 'network', 'wifi', 'router', 'layers', 'grid', 'box', 'package',
+  'activity', 'flame', 'gauge', 'git-branch', 'git-merge', 'webhook',
+  'user', 'users', 'mail', 'message', 'bell', 'file-text', 'folder', 'check-circle', 'alert', 'clock', 'search',
 ];
 
 export const FlowIcon: React.FC<{ name?: string; size?: number; className?: string }> = ({
@@ -149,17 +188,39 @@ export const FlowIcon: React.FC<{ name?: string; size?: number; className?: stri
     case 'workflow': return <Workflow {...props} />;
     case 'server': return <Server {...props} />;
     case 'database': return <Database {...props} />;
+    case 'hard-drive': return <HardDrive {...props} />;
     case 'grid': return <LayoutGrid {...props} />;
     case 'globe': return <Globe {...props} />;
     case 'cpu': return <Cpu {...props} />;
     case 'terminal': return <Terminal {...props} />;
+    case 'code': return <Code2 {...props} />;
     case 'zap': return <Zap {...props} className={`shrink-0 text-amber-400 ${className}`} />;
     case 'shield': return <Shield {...props} className={`shrink-0 text-sky-400 ${className}`} />;
     case 'box': return <Box {...props} />;
+    case 'package': return <Package {...props} />;
     case 'activity': return <Activity {...props} />;
+    case 'flame': return <Flame {...props} className={`shrink-0 text-orange-400 ${className}`} />;
+    case 'gauge': return <Gauge {...props} />;
     case 'git-branch': return <GitBranch {...props} />;
+    case 'git-merge': return <GitMerge {...props} />;
     case 'webhook': return <Webhook {...props} />;
     case 'key': return <Key {...props} />;
+    case 'bot': return <Bot {...props} />;
+    case 'brain': return <Brain {...props} className={`shrink-0 text-violet-400 ${className}`} />;
+    case 'network': return <Network {...props} />;
+    case 'wifi': return <Wifi {...props} />;
+    case 'router': return <Router {...props} />;
+    case 'user': return <User {...props} />;
+    case 'users': return <Users {...props} />;
+    case 'mail': return <Mail {...props} />;
+    case 'message': return <MessageSquare {...props} />;
+    case 'bell': return <Bell {...props} />;
+    case 'file-text': return <FileText {...props} />;
+    case 'folder': return <Folder {...props} />;
+    case 'check-circle': return <CheckCircle2 {...props} className={`shrink-0 text-emerald-400 ${className}`} />;
+    case 'alert': return <AlertTriangle {...props} className={`shrink-0 text-amber-400 ${className}`} />;
+    case 'clock': return <Clock {...props} />;
+    case 'search': return <Search {...props} />;
     default: return <Layers {...props} />;
   }
 };

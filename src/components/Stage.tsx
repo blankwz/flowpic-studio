@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Maximize2, Minus, Plus } from 'lucide-react';
 import { STAGE_H, STAGE_W, resolveEffectiveNode, resolveSceneCamera } from '../engine/layout';
-import { buildOrthogonalPath, getPortCoord, type Point } from '../engine/router';
+import { buildEdgePath, getPortCoord, type Point } from '../engine/router';
 import { useFlowStore } from '../store/useFlowStore';
-import type { EffectiveNode, FlowEdge, NodeAccent, PortSide } from '../schema/flowpic';
+import type { BorderStyle, EffectiveNode, FlowEdge, NodeAccent, NodeStatus, PortSide } from '../schema/flowpic';
 import { FlowIcon } from './BrandIcons';
 import { ContextMenu, type ContextMenuTarget } from './ContextMenu';
 
@@ -13,23 +13,44 @@ const MORPH_TRANSITION = {
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
-const ACCENT_FOCUS_STYLES: Record<NodeAccent, string> = {
-  neutral: 'border-white/88 shadow-[0_0_0_1px_rgba(255,255,255,0.14),0_8px_32px_rgba(0,0,0,0.58)]',
-  sky: 'border-sky-400/90 shadow-[0_0_0_1px_rgba(56,189,248,0.22),0_8px_32px_rgba(14,165,233,0.18)]',
-  emerald: 'border-emerald-400/90 shadow-[0_0_0_1px_rgba(52,211,153,0.22),0_8px_32px_rgba(16,185,129,0.18)]',
-  amber: 'border-amber-400/90 shadow-[0_0_0_1px_rgba(251,191,36,0.22),0_8px_32px_rgba(245,158,11,0.18)]',
-  rose: 'border-rose-400/90 shadow-[0_0_0_1px_rgba(251,113,133,0.22),0_8px_32px_rgba(244,63,94,0.18)]',
-  violet: 'border-violet-400/90 shadow-[0_0_0_1px_rgba(167,139,250,0.22),0_8px_32px_rgba(139,92,246,0.18)]',
+const ACCENT_HEX: Record<NodeAccent, { border: string; focus: string; glow: string; edge: string; edgeActive: string; pulse: string }> = {
+  neutral: { border: 'rgba(255,255,255,0.12)', focus: 'rgba(255,255,255,0.88)', glow: 'rgba(255,255,255,0.22)', edge: 'rgba(255,255,255,0.22)', edgeActive: 'rgba(255,255,255,0.52)', pulse: '#ffffff' },
+  sky: { border: 'rgba(56,189,248,0.32)', focus: 'rgba(56,189,248,0.92)', glow: 'rgba(56,189,248,0.34)', edge: 'rgba(56,189,248,0.38)', edgeActive: 'rgba(56,189,248,0.88)', pulse: '#38bdf8' },
+  emerald: { border: 'rgba(52,211,153,0.32)', focus: 'rgba(52,211,153,0.92)', glow: 'rgba(52,211,153,0.34)', edge: 'rgba(52,211,153,0.38)', edgeActive: 'rgba(52,211,153,0.88)', pulse: '#34d399' },
+  amber: { border: 'rgba(251,191,36,0.32)', focus: 'rgba(251,191,36,0.92)', glow: 'rgba(251,191,36,0.34)', edge: 'rgba(251,191,36,0.38)', edgeActive: 'rgba(251,191,36,0.88)', pulse: '#fbbf24' },
+  rose: { border: 'rgba(251,113,133,0.32)', focus: 'rgba(251,113,133,0.92)', glow: 'rgba(251,113,133,0.34)', edge: 'rgba(251,113,133,0.38)', edgeActive: 'rgba(251,113,133,0.88)', pulse: '#fb7185' },
+  violet: { border: 'rgba(167,139,250,0.32)', focus: 'rgba(167,139,250,0.92)', glow: 'rgba(167,139,250,0.34)', edge: 'rgba(167,139,250,0.38)', edgeActive: 'rgba(167,139,250,0.88)', pulse: '#a78bfa' },
 };
 
-const ACCENT_NORMAL_STYLES: Record<NodeAccent, string> = {
-  neutral: 'border-white/10',
-  sky: 'border-sky-400/28',
-  emerald: 'border-emerald-400/28',
-  amber: 'border-amber-400/28',
-  rose: 'border-rose-400/28',
-  violet: 'border-violet-400/28',
+const STATUS_DOT_CLS: Record<NodeStatus, string> = {
+  none: '',
+  online: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]',
+  busy: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)] animate-pulse',
+  error: 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.85)] animate-pulse',
+  idle: 'bg-zinc-500',
 };
+
+function getFrameInlineStyle(accent: NodeAccent, borderStyle: BorderStyle, isFocus: boolean, isGroup = false): React.CSSProperties {
+  const pal = ACCENT_HEX[accent] ?? ACCENT_HEX.neutral;
+  const color = isFocus ? pal.focus : pal.border;
+  const cssBorderStyle: React.CSSProperties['borderStyle'] =
+    borderStyle === 'dashed' ? 'dashed' : borderStyle === 'dotted' ? 'dotted' : borderStyle === 'double' ? 'double' : 'solid';
+  const borderWidth = borderStyle === 'double' ? '3px' : '1px';
+
+  let boxShadow = isGroup ? 'none' : '0 4px 18px rgba(0,0,0,0.35)';
+  if (borderStyle === 'glow') {
+    boxShadow = `0 0 0 1px ${pal.glow}, 0 0 24px ${pal.glow}, 0 8px 28px rgba(0,0,0,0.5)`;
+  } else if (isFocus && !isGroup) {
+    boxShadow = `0 0 0 1px ${pal.glow}, 0 8px 32px rgba(0,0,0,0.58)`;
+  }
+
+  return {
+    borderColor: color,
+    borderStyle: cssBorderStyle,
+    borderWidth,
+    boxShadow,
+  };
+}
 
 interface StageProps {
   stageRef: React.RefObject<HTMLDivElement | null>;
@@ -122,7 +143,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
         const isFocus = (nFrom.vis === 'focus' || nTo.vis === 'focus') && !isDim;
         const p1 = getPortCoord(nFrom, edge.fromPort ?? 'bottom', edge.fromOffset ?? 0.5);
         const p2 = getPortCoord(nTo, edge.toPort ?? 'top', edge.toOffset ?? 0.5);
-        const d = buildOrthogonalPath(p1, p2, edge.fromPort ?? 'bottom', edge.toPort ?? 'top');
+        const d = buildEdgePath(p1, p2, edge.fromPort ?? 'bottom', edge.toPort ?? 'top', edge.curve ?? 'orthogonal');
         const hasOverrides = Boolean(scene.overrides && Object.keys(scene.overrides).length > 0);
         const lx = typeof edge.labelX === 'number' && !hasOverrides ? edge.labelX : (p1.x + p2.x) / 2;
         const ly = typeof edge.labelY === 'number' && !hasOverrides ? edge.labelY : (p1.y + p2.y) / 2;
@@ -170,7 +191,6 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     };
   };
 
-  // Start direct port-to-port drag wiring
   const startPortWire = (e: React.PointerEvent, node: EffectiveNode, port: PortSide) => {
     if (mode !== 'edit' || e.button !== 0) return;
     e.stopPropagation();
@@ -181,7 +201,6 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     setWireDraft({ fromId: node.id, fromPort: port, startPt, curPt: startPt, hoverTargetId: null });
 
     const findTargetNode = (pt: Point): EffectiveNode | null => {
-      // Prefer cards over background groups
       const candidates = effectiveNodes.filter(
         (n) => n.id !== node.id && n.vis !== 'hidden' && pt.x >= n.x && pt.x <= n.x + n.w && pt.y >= n.y && pt.y <= n.y + n.h
       );
@@ -210,8 +229,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
       const curPt = clientToStage(ev.clientX, ev.clientY);
       const target = findTargetNode(curPt);
       if (target) {
-        const toPort = pickNearestPort(target, curPt);
-        addEdge(node.id, target.id, port, toPort);
+        addEdge(node.id, target.id, port, pickNearestPort(target, curPt));
       }
       setWireDraft(null);
       window.removeEventListener('pointermove', onMove);
@@ -224,7 +242,6 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     window.addEventListener('pointercancel', onUp);
   };
 
-  // Drag / Resize with Magnetic Alignment Guides
   const startNodeInteraction = (e: React.PointerEvent, node: EffectiveNode, isResize: boolean) => {
     if (mode !== 'edit' || e.button !== 0 || editingNodeId === node.id) return;
     e.stopPropagation();
@@ -318,6 +335,35 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     setEditingNodeId(null);
   };
 
+  const renderInlineInputs = (compact = false) => (
+    <div className="flex flex-col gap-1 flex-1 min-w-0" onClick={(e) => e.stopPropagation()}>
+      <input
+        autoFocus
+        value={inlineTitle}
+        onChange={(e) => setInlineTitle(e.target.value)}
+        onBlur={compact ? commitInlineEdit : undefined}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commitInlineEdit();
+          if (e.key === 'Escape') setEditingNodeId(null);
+        }}
+        className="w-full bg-zinc-900 border border-sky-400 rounded px-1.5 py-0.5 text-xs font-semibold text-white outline-none"
+      />
+      {!compact && (
+        <input
+          value={inlineSub}
+          onChange={(e) => setInlineSub(e.target.value)}
+          onBlur={commitInlineEdit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitInlineEdit();
+            if (e.key === 'Escape') setEditingNodeId(null);
+          }}
+          placeholder="副标题（可选）"
+          className="w-full bg-zinc-900 border border-white/15 rounded px-1.5 py-0.5 text-[10.5px] text-zinc-300 outline-none"
+        />
+      )}
+    </div>
+  );
+
   return (
     <section
       ref={viewportRef}
@@ -348,7 +394,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     >
       {connectMode && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-4 py-1.5 text-xs text-emerald-300 backdrop-blur-md">
-          连线模式：点击起点节点，再点击终点节点完成正交连线（Esc 退出）
+          连线模式：点击起点节点，再点击终点节点完成连线（Esc 退出）
         </div>
       )}
 
@@ -366,7 +412,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
           animate={{ x: camera.tx, y: camera.ty, scale: camera.scale }}
           transition={MORPH_TRANSITION}
         >
-          {/* Orthogonal Rounded SVG Edges + Alignment Guides + Live Drag Wire */}
+          {/* SVG Edges Layer */}
           <svg
             ref={svgRef}
             viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
@@ -380,9 +426,23 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                   <feMergeNode in="SourceGraphic" />
                 </feMerge>
               </filter>
+
+              {/* Color-matched Arrow & Diamond Markers */}
+              {(Object.keys(ACCENT_HEX) as NodeAccent[]).map((colorKey) => {
+                const fill = ACCENT_HEX[colorKey].pulse;
+                return (
+                  <React.Fragment key={colorKey}>
+                    <marker id={`arrow-${colorKey}`} viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill={fill} />
+                    </marker>
+                    <marker id={`diamond-${colorKey}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                      <path d="M 5 1 L 9 5 L 5 9 L 1 5 z" fill="#09090b" stroke={fill} strokeWidth="1.4" />
+                    </marker>
+                  </React.Fragment>
+                );
+              })}
             </defs>
 
-            {/* Magnetic Snap Guides */}
             {guides.x !== null && (
               <line x1={guides.x} y1={0} x2={guides.x} y2={STAGE_H} stroke="rgba(56,189,248,0.55)" strokeWidth={1} strokeDasharray="4 4" />
             )}
@@ -392,7 +452,18 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
 
             {renderedEdges.map(({ edge, idx, p1, p2, d, lx, ly, isDim, isFocus }) => {
               const isSelected = selectedType === 'edge' && selectedId === edge.id;
-              const opacity = isDim ? 0.14 : isFocus ? 1 : 0.72;
+              const opacity = isDim ? 0.14 : isFocus ? 1 : 0.78;
+              const colorKey: NodeAccent = edge.color ?? 'neutral';
+              const pal = ACCENT_HEX[colorKey];
+              const strokeColor = isSelected ? '#60a5fa' : isFocus ? pal.edgeActive : pal.edge;
+              const strokeWidth = isSelected ? Math.max(2.2, (edge.strokeWidth ?? 1.35) + 0.6) : (edge.strokeWidth ?? 1.35);
+
+              const stStyle = edge.strokeStyle ?? (edge.dashed ? 'dashed' : 'solid');
+              const dashArray =
+                stStyle === 'dashed' ? '6 4' : stStyle === 'dotted' ? '2 4' : stStyle === 'animated-dash' ? '6 6' : undefined;
+              const markerStart = edge.markerStart ?? 'dot';
+              const markerEnd = edge.markerEnd ?? 'dot';
+
               const estW = edge.label ? Math.max(54, edge.label.length * 7.2 + 16) : 0;
 
               return (
@@ -401,9 +472,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     id={`fp-edge-path-${idx}`}
                     d={d}
                     fill="none"
-                    stroke={isSelected ? '#60a5fa' : isFocus ? 'rgba(255,255,255,0.48)' : 'rgba(255,255,255,0.22)'}
-                    strokeWidth={isSelected ? 2 : isFocus ? 1.4 : 1.25}
-                    strokeDasharray={edge.dashed ? '4 4' : undefined}
+                    stroke={strokeColor}
+                    strokeWidth={strokeWidth}
+                    strokeLinecap={stStyle === 'dotted' ? 'round' : 'butt'}
+                    strokeDasharray={dashArray}
+                    className={stStyle === 'animated-dash' ? 'edge-animated-dash' : undefined}
+                    markerStart={markerStart === 'arrow' ? `url(#arrow-${colorKey})` : markerStart === 'diamond' ? `url(#diamond-${colorKey})` : undefined}
+                    markerEnd={markerEnd === 'arrow' ? `url(#arrow-${colorKey})` : markerEnd === 'diamond' ? `url(#diamond-${colorKey})` : undefined}
                   />
                   <path
                     d={d}
@@ -423,10 +498,14 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                       setContextMenu({ kind: 'edge', clientX: e.clientX, clientY: e.clientY, edgeId: edge.id });
                     }}
                   />
-                  <circle cx={p1.x} cy={p1.y} r={3.1} fill="#09090b" stroke={isFocus ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.55)'} strokeWidth={1.25} />
-                  <circle cx={p2.x} cy={p2.y} r={3.1} fill="#09090b" stroke={isFocus ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.55)'} strokeWidth={1.25} />
+                  {markerStart === 'dot' && (
+                    <circle cx={p1.x} cy={p1.y} r={3.1} fill="#09090b" stroke={isFocus ? pal.pulse : 'rgba(255,255,255,0.55)'} strokeWidth={1.25} />
+                  )}
+                  {markerEnd === 'dot' && (
+                    <circle cx={p2.x} cy={p2.y} r={3.1} fill="#09090b" stroke={isFocus ? pal.pulse : 'rgba(255,255,255,0.55)'} strokeWidth={1.25} />
+                  )}
                   {!isDim && edge.pulse !== false && (
-                    <circle id={`fp-edge-pulse-${idx}`} cx={p1.x} cy={p1.y} r={2.6} fill="#ffffff" filter="url(#fpPulseGlow)" opacity={0.9} />
+                    <circle id={`fp-edge-pulse-${idx}`} cx={p1.x} cy={p1.y} r={2.6} fill={pal.pulse} filter="url(#fpPulseGlow)" opacity={0.9} />
                   )}
                   {edge.label && (
                     <>
@@ -440,11 +519,10 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
               );
             })}
 
-            {/* Live Direct Port-to-Port Drag Preview Wire */}
             {wireDraft && (
               <g>
                 <path
-                  d={buildOrthogonalPath(wireDraft.startPt, wireDraft.curPt, wireDraft.fromPort, 'top')}
+                  d={buildEdgePath(wireDraft.startPt, wireDraft.curPt, wireDraft.fromPort, 'top', 'orthogonal')}
                   fill="none"
                   stroke="#38bdf8"
                   strokeWidth={2}
@@ -455,7 +533,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
             )}
           </svg>
 
-          {/* Morphing Nodes Layer */}
+          {/* Nodes Layer */}
           <div className="absolute inset-0 z-20 pointer-events-none">
             {effectiveNodes.map((node) => {
               const isSelected = selectedType === 'node' && selectedId === node.id;
@@ -463,8 +541,9 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
               const isWireHover = wireDraft?.hoverTargetId === node.id;
               const isDragging = draggingId === node.id;
               const isInlineEditing = editingNodeId === node.id;
+              const isFocus = node.vis === 'focus';
               const opacity =
-                node.vis === 'hidden' ? 0 : node.vis === 'dim' ? 0.14 : node.vis === 'context' ? 0.75 : 1;
+                node.vis === 'hidden' ? 0 : node.vis === 'dim' ? 0.14 : node.vis === 'context' ? 0.78 : 1;
 
               const baseRing = isWireHover
                 ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-[#09090b]'
@@ -474,8 +553,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-[#09090b]'
                     : '';
 
-              const focusBorder = ACCENT_FOCUS_STYLES[node.accent] ?? ACCENT_FOCUS_STYLES.neutral;
-              const normalBorder = ACCENT_NORMAL_STYLES[node.accent] ?? ACCENT_NORMAL_STYLES.neutral;
+              const frameStyle = getFrameInlineStyle(node.accent, node.borderStyle, isFocus, node.type === 'group');
+              const pal = ACCENT_HEX[node.accent] ?? ACCENT_HEX.neutral;
 
               return (
                 <motion.div
@@ -516,64 +595,36 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     baseRing,
                   ].join(' ')}
                 >
-                  {node.type === 'group' ? (
+                  {/* 1. Group Container */}
+                  {node.type === 'group' && (
                     <div
-                      className={`w-full h-full rounded-2xl border border-dashed transition-colors duration-300 ${
-                        node.vis === 'focus' ? 'border-white/55 bg-white/[0.022]' : 'border-white/16 bg-white/[0.01]'
+                      style={frameStyle}
+                      className={`w-full h-full rounded-2xl transition-colors duration-300 ${
+                        isFocus ? 'bg-white/[0.024]' : 'bg-white/[0.01]'
                       }`}
                     >
                       <div
                         className={`absolute -top-3 left-5 inline-flex items-center gap-1.5 rounded bg-[#09090b] px-2 py-0.5 text-[11.5px] whitespace-nowrap ${
-                          node.vis === 'focus' ? 'text-zinc-200' : 'text-zinc-400'
+                          isFocus ? 'text-zinc-200' : 'text-zinc-400'
                         }`}
                       >
                         <FlowIcon name={node.icon} size={12} />
-                        {isInlineEditing ? (
-                          <input
-                            autoFocus
-                            value={inlineTitle}
-                            onChange={(e) => setInlineTitle(e.target.value)}
-                            onBlur={commitInlineEdit}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') commitInlineEdit();
-                              if (e.key === 'Escape') setEditingNodeId(null);
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="bg-zinc-900 border border-sky-400 rounded px-1.5 py-0 text-xs text-white outline-none w-44"
-                          />
-                        ) : (
-                          <span>{node.title}</span>
-                        )}
+                        {isInlineEditing ? renderInlineInputs(true) : <span>{node.title}</span>}
                       </div>
                     </div>
-                  ) : node.type === 'grid-group' ? (
+                  )}
+
+                  {/* 2. Grid Container */}
+                  {node.type === 'grid-group' && (
                     <div
-                      className={`w-full h-full rounded-[14px] border flex flex-col overflow-hidden transition-all duration-300 ${
+                      style={frameStyle}
+                      className={`w-full h-full rounded-[14px] flex flex-col overflow-hidden transition-all duration-300 ${
                         node.variant === 'compact' ? 'justify-center px-4' : 'p-2.5 gap-2.5'
-                      } ${
-                        node.vis === 'focus'
-                          ? `bg-[#121216]/95 ${focusBorder}`
-                          : `bg-[#101014]/88 shadow-[0_6px_24px_rgba(0,0,0,0.4)] ${normalBorder}`
-                      }`}
+                      } ${isFocus ? 'bg-[#121216]/95' : 'bg-[#101014]/88'}`}
                     >
                       <div className="flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-zinc-200 shrink-0">
                         <FlowIcon name={node.icon} size={13} />
-                        {isInlineEditing ? (
-                          <input
-                            autoFocus
-                            value={inlineTitle}
-                            onChange={(e) => setInlineTitle(e.target.value)}
-                            onBlur={commitInlineEdit}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') commitInlineEdit();
-                              if (e.key === 'Escape') setEditingNodeId(null);
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="bg-zinc-900 border border-sky-400 rounded px-1.5 py-0 text-xs text-white outline-none w-44"
-                          />
-                        ) : (
-                          <span>{node.title}</span>
-                        )}
+                        {isInlineEditing ? renderInlineInputs(true) : <span>{node.title}</span>}
                         <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10.5px] text-zinc-400 tabular-nums">
                           {node.items?.length ?? 0}
                         </span>
@@ -611,46 +662,139 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                         </div>
                       )}
                     </div>
-                  ) : (
+                  )}
+
+                  {/* 3. Decision Diamond Node */}
+                  {node.type === 'decision' && (
+                    <div className="relative w-full h-full flex items-center justify-center">
+                      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible">
+                        <polygon
+                          points="50,2 98,50 50,98 2,50"
+                          fill={isFocus ? '#18181f' : '#131317'}
+                          stroke={isFocus ? pal.focus : pal.border}
+                          strokeWidth={node.borderStyle === 'double' ? 2.6 : 1.5}
+                          strokeDasharray={node.borderStyle === 'dashed' ? '4 3' : node.borderStyle === 'dotted' ? '1.5 2.5' : undefined}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </svg>
+                      <div className="relative z-10 px-6 text-center flex flex-col items-center justify-center gap-0.5 max-w-full">
+                        {isInlineEditing ? (
+                          renderInlineInputs(false)
+                        ) : (
+                          <>
+                            <div className="text-[12.5px] font-semibold text-zinc-100 leading-tight truncate max-w-full">
+                              {node.title}
+                            </div>
+                            {node.subtitle && (
+                              <div className="text-[10px] text-zinc-400 leading-tight truncate max-w-full">
+                                {node.subtitle}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 4. Database Cylinder Node */}
+                  {node.type === 'database' && (
+                    <div className="relative w-full h-full flex flex-col justify-center">
+                      <svg viewBox="0 0 200 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible">
+                        <path
+                          d="M 4 18 L 4 82 C 4 92 48 98 100 98 C 152 98 196 92 196 82 L 196 18 Z"
+                          fill={isFocus ? '#17171d' : '#131317'}
+                          stroke={isFocus ? pal.focus : pal.border}
+                          strokeWidth="1.5"
+                          strokeDasharray={node.borderStyle === 'dashed' ? '5 4' : node.borderStyle === 'dotted' ? '2 3' : undefined}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                        <ellipse
+                          cx="100"
+                          cy="18"
+                          rx="96"
+                          ry="13"
+                          fill={isFocus ? '#1f1f27' : '#18181e'}
+                          stroke={isFocus ? pal.focus : pal.border}
+                          strokeWidth="1.5"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </svg>
+                      <div className="relative z-10 pt-4 px-4 flex items-center gap-2.5 min-w-0">
+                        <FlowIcon name={node.icon || 'database'} size={18} />
+                        {isInlineEditing ? (
+                          renderInlineInputs(false)
+                        ) : (
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[13px] font-semibold text-zinc-100 truncate">{node.title}</div>
+                            {node.subtitle && <div className="text-[10.5px] text-zinc-400 truncate">{node.subtitle}</div>}
+                          </div>
+                        )}
+                        {node.status !== 'none' && <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT_CLS[node.status]}`} />}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 5. Pill Start/End/Trigger Node */}
+                  {node.type === 'pill' && (
                     <div
-                      className={`w-full h-full border flex overflow-hidden transition-all duration-300 ${
+                      style={frameStyle}
+                      className={`w-full h-full rounded-full px-4 flex items-center justify-center gap-2 transition-all duration-300 ${
+                        isFocus ? 'bg-[#17171d]' : 'bg-[#121216]'
+                      }`}
+                    >
+                      <FlowIcon name={node.icon || 'zap'} size={15} />
+                      {isInlineEditing ? (
+                        renderInlineInputs(true)
+                      ) : (
+                        <span className="text-[12.5px] font-semibold text-zinc-100 truncate">{node.title}</span>
+                      )}
+                      {node.status !== 'none' && <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT_CLS[node.status]}`} />}
+                    </div>
+                  )}
+
+                  {/* 6. Annotation Note Card */}
+                  {node.type === 'note' && (
+                    <div
+                      style={{
+                        ...frameStyle,
+                        borderLeftWidth: '3px',
+                        borderLeftColor: pal.pulse,
+                      }}
+                      className="w-full h-full rounded-xl bg-[#141418]/92 px-3.5 py-2.5 flex flex-col gap-1 overflow-hidden"
+                    >
+                      <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-100">
+                        <FlowIcon name={node.icon || 'file-text'} size={13} />
+                        {isInlineEditing ? renderInlineInputs(false) : <span className="truncate">{node.title}</span>}
+                      </div>
+                      {!isInlineEditing && node.subtitle && (
+                        <div className="text-[11px] text-zinc-400 leading-relaxed overflow-hidden">
+                          {node.subtitle}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 7. Standard Card Node */}
+                  {node.type === 'card' && (
+                    <div
+                      style={frameStyle}
+                      className={`w-full h-full flex overflow-hidden transition-all duration-300 ${
                         node.variant === 'compact'
                           ? 'rounded-[10px] items-center justify-center px-3.5 bg-[#111114]'
                           : node.variant === 'vertical'
                             ? 'rounded-[13px] flex-col items-center justify-center text-center p-2.5 gap-1.5 bg-[#131316]'
                             : 'rounded-[13px] items-center justify-between px-4 gap-3 bg-[#131316]'
-                      } ${
-                        node.vis === 'focus'
-                          ? `bg-[#16161b] ${focusBorder}`
-                          : `shadow-[0_4px_18px_rgba(0,0,0,0.35)] ${normalBorder}`
-                      }`}
+                      } ${isFocus ? 'bg-[#16161b]' : ''}`}
                     >
                       <div className={`flex items-center min-w-0 flex-1 ${node.variant === 'vertical' ? 'flex-col gap-1.5' : 'gap-3'}`}>
-                        <FlowIcon name={node.icon} size={node.variant === 'compact' ? 16 : 22} />
+                        <div className="relative shrink-0">
+                          <FlowIcon name={node.icon} size={node.variant === 'compact' ? 16 : 22} />
+                          {node.status !== 'none' && (
+                            <span className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[#131316] ${STATUS_DOT_CLS[node.status]}`} />
+                          )}
+                        </div>
                         {isInlineEditing ? (
-                          <div className="flex flex-col gap-1 flex-1 min-w-0" onClick={(e) => e.stopPropagation()}>
-                            <input
-                              autoFocus
-                              value={inlineTitle}
-                              onChange={(e) => setInlineTitle(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') commitInlineEdit();
-                                if (e.key === 'Escape') setEditingNodeId(null);
-                              }}
-                              className="w-full bg-zinc-900 border border-sky-400 rounded px-1.5 py-0.5 text-xs font-semibold text-white outline-none"
-                            />
-                            <input
-                              value={inlineSub}
-                              onChange={(e) => setInlineSub(e.target.value)}
-                              onBlur={commitInlineEdit}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') commitInlineEdit();
-                                if (e.key === 'Escape') setEditingNodeId(null);
-                              }}
-                              placeholder="副标题（可选）"
-                              className="w-full bg-zinc-900 border border-white/15 rounded px-1.5 py-0.5 text-[10.5px] text-zinc-300 outline-none"
-                            />
-                          </div>
+                          renderInlineInputs(false)
                         ) : (
                           <div className="flex flex-col min-w-0">
                             <div className={`font-semibold text-zinc-100 truncate leading-tight ${node.variant === 'compact' ? 'text-[12.5px] font-medium' : 'text-[13.5px]'}`}>
@@ -679,7 +823,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </div>
                   )}
 
-                  {/* Interactive 4-Side Port Handles for Direct Drag Wiring in Edit Mode */}
+                  {/* Interactive 4-Side Port Handles */}
                   {mode === 'edit' && !isInlineEditing && node.type !== 'group' && (
                     <>
                       {([
@@ -701,7 +845,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </>
                   )}
 
-                  {/* Resize handle in edit mode */}
+                  {/* Resize handle */}
                   {mode === 'edit' && isSelected && !isInlineEditing && (
                     <div
                       onPointerDown={(e) => startNodeInteraction(e, node, true)}
@@ -716,35 +860,19 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
         </motion.div>
       </div>
 
-      {/* Edit-mode Zoom Controls */}
       {mode === 'edit' && (
         <div
           onClick={(e) => e.stopPropagation()}
           className="absolute right-4 bottom-4 z-30 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#121216]/90 px-1.5 py-1 backdrop-blur-md text-[11px] text-zinc-300"
         >
-          <button
-            type="button"
-            title="缩小"
-            onClick={() => setEditZoom((z) => Math.max(0.55, Number((z - 0.1).toFixed(2))))}
-            className="p-1 rounded hover:bg-white/10 cursor-pointer"
-          >
+          <button type="button" title="缩小" onClick={() => setEditZoom((z) => Math.max(0.55, Number((z - 0.1).toFixed(2))))} className="p-1 rounded hover:bg-white/10 cursor-pointer">
             <Minus size={12} />
           </button>
           <span className="w-10 text-center tabular-nums">{Math.round(editZoom * 100)}%</span>
-          <button
-            type="button"
-            title="放大"
-            onClick={() => setEditZoom((z) => Math.min(1.75, Number((z + 0.1).toFixed(2))))}
-            className="p-1 rounded hover:bg-white/10 cursor-pointer"
-          >
+          <button type="button" title="放大" onClick={() => setEditZoom((z) => Math.min(1.75, Number((z + 0.1).toFixed(2))))} className="p-1 rounded hover:bg-white/10 cursor-pointer">
             <Plus size={12} />
           </button>
-          <button
-            type="button"
-            title="重置缩放"
-            onClick={() => setEditZoom(1)}
-            className="p-1 rounded hover:bg-white/10 cursor-pointer"
-          >
+          <button type="button" title="重置缩放" onClick={() => setEditZoom(1)} className="p-1 rounded hover:bg-white/10 cursor-pointer">
             <Maximize2 size={12} />
           </button>
         </div>

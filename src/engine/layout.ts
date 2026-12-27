@@ -5,9 +5,11 @@ export const STAGE_W = 1280;
 export const STAGE_H = 620;
 
 export function getDefaultNodeSize(node: FlowNode): { w: number; h: number } {
-  if (node.type === 'group') {
-    return { w: node.w ?? 960, h: node.h ?? 380 };
-  }
+  if (node.type === 'group') return { w: node.w ?? 960, h: node.h ?? 380 };
+  if (node.type === 'decision') return { w: node.w ?? 184, h: node.h ?? 96 };
+  if (node.type === 'database') return { w: node.w ?? 224, h: node.h ?? 84 };
+  if (node.type === 'pill') return { w: node.w ?? 184, h: node.h ?? 44 };
+  if (node.type === 'note') return { w: node.w ?? 240, h: node.h ?? 88 };
   if (node.type === 'grid-group') {
     const count = node.items?.length ?? 3;
     const cols = node.cols ?? Math.min(count, 4);
@@ -19,35 +21,22 @@ export function getDefaultNodeSize(node: FlowNode): { w: number; h: number } {
   return { w: node.w ?? 272, h: node.h ?? 64 };
 }
 
-/**
- * First-Principles Auto-Layout Pass using @dagrejs/dagre (Sugiyama layered layout).
- * Runs automatically when any node lacks x/y, or on demand when user clicks "智能排版".
- */
 export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPicDocument {
   const needsLayout = forceAll || doc.nodes.some((n) => typeof n.x !== 'number' || typeof n.y !== 'number');
   if (!needsLayout) return doc;
 
   const g = new dagre.graphlib.Graph();
-  g.setGraph({
-    rankdir: 'TB',
-    nodesep: 48,
-    ranksep: 68,
-    marginx: 40,
-    marginy: 28,
-  });
+  g.setGraph({ rankdir: 'TB', nodesep: 48, ranksep: 68, marginx: 40, marginy: 28 });
   g.setDefaultEdgeLabel(() => ({}));
 
   const nonGroupNodes = doc.nodes.filter((n) => n.type !== 'group');
-
   nonGroupNodes.forEach((n) => {
     const { w, h } = getDefaultNodeSize(n);
     g.setNode(n.id, { width: w, height: h });
   });
 
   doc.edges.forEach((e) => {
-    if (g.hasNode(e.from) && g.hasNode(e.to)) {
-      g.setEdge(e.from, e.to);
-    }
+    if (g.hasNode(e.from) && g.hasNode(e.to)) g.setEdge(e.from, e.to);
   });
 
   dagre.layout(g);
@@ -104,11 +93,7 @@ export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPic
     ? doc.scenes.map((sc) => ({ ...sc, overrides: undefined, camera: { scale: 1, tx: 0, ty: 0, autoFit: true } }))
     : doc.scenes;
 
-  return {
-    ...doc,
-    nodes: updatedNodes,
-    scenes: updatedScenes,
-  };
+  return { ...doc, nodes: updatedNodes, scenes: updatedScenes };
 }
 
 export function resolveEffectiveNode(node: FlowNode, scene: FlowScene): EffectiveNode {
@@ -122,6 +107,8 @@ export function resolveEffectiveNode(node: FlowNode, scene: FlowScene): Effectiv
     subtitle: ov?.subtitle ?? node.subtitle,
     icon: ov?.icon ?? node.icon ?? 'layers',
     accent: node.accent ?? 'neutral',
+    borderStyle: node.borderStyle ?? (node.type === 'group' ? 'dashed' : 'solid'),
+    status: node.status ?? 'none',
     badge: node.badge,
     badgeIcon: node.badgeIcon,
     x: ov?.x ?? node.x ?? 500,

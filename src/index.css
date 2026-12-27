@@ -27,3 +27,13 @@ html, body, #root {
 .no-scrollbar {
   scrollbar-width: none;
 }
+
+@keyframes fp-dash-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.edge-animated-dash {
+  animation: fp-dash-flow 0.9s linear infinite;
+}

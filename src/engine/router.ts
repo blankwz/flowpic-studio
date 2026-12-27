@@ -1,4 +1,4 @@
-import type { EffectiveNode, PortSide } from '../schema/flowpic';
+import type { EdgeCurve, EffectiveNode, PortSide } from '../schema/flowpic';
 
 export interface Point {
   x: number;
@@ -16,6 +16,37 @@ export function getPortCoord(node: EffectiveNode, port: PortSide = 'bottom', off
       return { x: node.x, y: node.y + node.h * off };
     case 'right':
       return { x: node.x + node.w, y: node.y + node.h * off };
+  }
+}
+
+export function buildEdgePath(
+  p1: Point,
+  p2: Point,
+  fromPort: PortSide = 'bottom',
+  toPort: PortSide = 'top',
+  curve: EdgeCurve = 'orthogonal',
+  radius = 10
+): string {
+  if (curve === 'straight') {
+    return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+
+  if (curve === 'bezier') {
+    const dist = Math.max(40, Math.hypot(p2.x - p1.x, p2.y - p1.y) * 0.42);
+    const c1 = offsetByPort(p1, fromPort, dist);
+    const c2 = offsetByPort(p2, toPort, dist);
+    return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} C ${c1.x.toFixed(1)} ${c1.y.toFixed(1)}, ${c2.x.toFixed(1)} ${c2.y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+
+  return buildOrthogonalPath(p1, p2, fromPort, toPort, radius);
+}
+
+function offsetByPort(p: Point, port: PortSide, dist: number): Point {
+  switch (port) {
+    case 'top': return { x: p.x, y: p.y - dist };
+    case 'bottom': return { x: p.x, y: p.y + dist };
+    case 'left': return { x: p.x - dist, y: p.y };
+    case 'right': return { x: p.x + dist, y: p.y };
   }
 }
 
