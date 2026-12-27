@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { temporal } from 'zundo';
 import type { FlowEdge, FlowNode, FlowPicDocument, FlowScene, NodeVisibility, PortSide } from '../schema/flowpic';
 import { applyAutoLayout, getDefaultNodeSize } from '../engine/layout';
+import { loadProjectsFromIDB, saveProjectsToIDB } from '../engine/storage';
 import { createPersonalAgentStackPreset, createPresetByKey, type PresetKey } from '../data/presets';
 
 const PROJECTS_KEY = 'flowpic_studio_v3_projects';
@@ -57,11 +58,17 @@ function loadInitialProjects(): { projects: ProjectEntry[]; activeId: string } {
 }
 
 function persistProjects(projects: ProjectEntry[], activeId: string) {
+  // Primary persistence: IndexedDB (handles large embedded images & deep sub-canvases)
+  void saveProjectsToIDB(projects, activeId);
+  // Best-effort lightweight mirror to localStorage
   try {
-    localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects));
     localStorage.setItem(ACTIVE_ID_KEY, activeId);
+    const json = JSON.stringify(projects);
+    if (json.length < 3_500_000) {
+      localStorage.setItem(PROJECTS_KEY, json);
+    }
   } catch {
-    // ignore storage errors
+    // ignore quota errors since IndexedDB is primary
   }
 }
 
@@ -159,6 +166,9 @@ interface FlowState {
   connectMode: boolean;
   connectSourceId: string | null;
   toast: string | null;
+
+  // Hydration from IndexedDB
+  hydrateFromIDB: () => Promise<void>;
 
   // Undo/Redo with localStorage project-tree sync
   undoDoc: () => void;
@@ -269,6 +279,23 @@ export const useFlowStore = create<FlowState>()(
       panX: 0,
       panY: 0,
       zoom: 1,
+
+      hydrateFromIDB: async () => {
+        const stored = await loadProjectsFromIDB();
+        if (stored && stored.projects.length > 0) {
+          const active = stored.projects.find((p) => p.id === stored.activeId) ?? stored.projects[0];
+          set({
+            projects: stored.projects,
+            activeProjectId: active.id,
+            navPath: [],
+            doc: active.doc,
+            sceneIdx: 0,
+          });
+        } else {
+          // Seed IndexedDB with current initial/migrated projects
+          void saveProjectsToIDB(get().projects, get().activeProjectId);
+        }
+      },
 
       undoDoc: () => {
         useFlowStore.temporal.getState().undo();

@@ -6,6 +6,18 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5178,
-    open: false
-  }
+    open: false,
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-motion': ['framer-motion'],
+          'vendor-graph': ['@dagrejs/dagre', 'zod', 'zustand', 'zundo', 'idb-keyval'],
+          'vendor-icons': ['lucide-react'],
+        },
+      },
+    },
+  },
 });

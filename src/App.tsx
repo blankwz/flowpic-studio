@@ -46,6 +46,7 @@ export default function App() {
     deleteEdge,
     undoDoc,
     redoDoc,
+    hydrateFromIDB,
     notify,
   } = useFlowStore();
 
@@ -53,6 +54,10 @@ export default function App() {
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [spacePanActive, setSpacePanActive] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    void hydrateFromIDB();
+  }, [hydrateFromIDB]);
 
   // Global Ctrl+V screenshot paste -> instant Image Node!
   useEffect(() => {

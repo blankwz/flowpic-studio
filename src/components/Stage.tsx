@@ -8,6 +8,7 @@ import type { BorderStyle, EffectiveNode, FlowEdge, NodeAccent, NodeStatus, Port
 import { FlowIcon } from './BrandIcons';
 import { ContextMenu, type ContextMenuTarget } from './ContextMenu';
 import { BatchToolbar } from './BatchToolbar';
+import { Minimap } from './Minimap';
 
 const MORPH_TRANSITION = {
   duration: 0.65,
@@ -979,6 +980,9 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
           </div>
         </motion.div>
       </div>
+
+      {/* Infinite Canvas Minimap */}
+      <Minimap />
 
       {/* Bottom-Right Infinite Canvas Zoom & Hand/Select HUD */}
       <div
