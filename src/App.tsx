@@ -5,6 +5,7 @@ import { Stage } from './components/Stage';
 import { SceneDock } from './components/SceneDock';
 import { Inspector } from './components/Inspector';
 import { AIStudioModal } from './components/AIStudioModal';
+import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { useFlowStore } from './store/useFlowStore';
 
 export default function App() {
@@ -24,6 +25,7 @@ export default function App() {
   } = useFlowStore();
 
   const [aiOpen, setAiOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -51,6 +53,7 @@ export default function App() {
       } else if (e.key === 'Escape') {
         if (connectMode) toggleConnectMode();
         setAiOpen(false);
+        setProjectsOpen(false);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && mode === 'edit' && selectedId) {
         if (selectedType === 'node') deleteNode(selectedId);
         else if (selectedType === 'edge') deleteEdge(selectedId);
@@ -63,7 +66,11 @@ export default function App() {
 
   return (
     <div className="w-full h-full flex flex-col dot-grid-bg overflow-hidden">
-      <TopBar onOpenAI={() => setAiOpen(true)} stageRef={stageRef} />
+      <TopBar
+        onOpenAI={() => setAiOpen(true)}
+        onOpenProjects={() => setProjectsOpen(true)}
+        stageRef={stageRef}
+      />
 
       <main className="relative flex-1 flex overflow-hidden">
         <EditToolbar />
@@ -72,6 +79,7 @@ export default function App() {
         <Inspector />
       </main>
 
+      <ProjectsDrawer open={projectsOpen} onClose={() => setProjectsOpen(false)} />
       <AIStudioModal open={aiOpen} onClose={() => setAiOpen(false)} />
 
       {toast && (

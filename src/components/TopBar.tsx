@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
-import { Download, Pause, Play, Redo2, Sparkles, Undo2, Wand2 } from 'lucide-react';
+import { Download, FolderOpen, Pause, Play, Redo2, Sparkles, Undo2, Wand2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { exportJSON, exportStagePNG, exportStandaloneHTML } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
 
 interface TopBarProps {
   onOpenAI: () => void;
+  onOpenProjects: () => void;
   stageRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, stageRef }) => {
-  const { doc, sceneIdx, mode, isPlaying, setMode, togglePlay, runAutoLayout, notify } = useFlowStore();
+export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageRef }) => {
+  const { projects, doc, sceneIdx, mode, isPlaying, setMode, togglePlay, runAutoLayout, notify } = useFlowStore();
   const [exportOpen, setExportOpen] = useState(false);
 
   const handleUndo = () => {
@@ -38,14 +39,27 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, stageRef }) => {
   return (
     <header className="h-12 min-h-12 px-4 flex items-center justify-between gap-3 border-b border-white/[0.06] bg-[#09090b]/85 backdrop-blur-md z-40">
       <div className="flex items-center gap-2.5 min-w-0">
+        <button
+          type="button"
+          onClick={onOpenProjects}
+          title="切换或新建画布项目"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-zinc-200 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
+        >
+          <FolderOpen size={13} />
+          <span className="hidden md:inline">项目库</span>
+          <span className="rounded bg-white/10 px-1 text-[10px] text-zinc-300 tabular-nums">{projects.length}</span>
+        </button>
+
+        <div className="h-4 w-px bg-white/10 shrink-0" />
+
         <div className="w-6 h-6 rounded-md bg-white text-[#09090b] flex items-center justify-center shrink-0">
           <FlowIcon name={doc.logo} size={14} />
         </div>
-        <span className="text-[13.5px] font-semibold tracking-tight text-zinc-100 whitespace-nowrap">
+        <span className="text-[13.5px] font-semibold tracking-tight text-zinc-100 whitespace-nowrap truncate">
           {doc.title}
         </span>
         {doc.subtitle && (
-          <span className="text-[12.5px] text-zinc-400 truncate hidden sm:inline">{doc.subtitle}</span>
+          <span className="text-[12.5px] text-zinc-400 truncate hidden lg:inline">{doc.subtitle}</span>
         )}
       </div>
 

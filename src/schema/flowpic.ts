@@ -9,6 +9,9 @@ export type NodeType = z.infer<typeof NodeTypeSchema>;
 export const NodeVariantSchema = z.enum(['default', 'compact', 'vertical']);
 export type NodeVariant = z.infer<typeof NodeVariantSchema>;
 
+export const NodeAccentSchema = z.enum(['neutral', 'sky', 'emerald', 'amber', 'rose', 'violet']);
+export type NodeAccent = z.infer<typeof NodeAccentSchema>;
+
 export const NodeVisibilitySchema = z.enum(['focus', 'context', 'dim', 'hidden']);
 export type NodeVisibility = z.infer<typeof NodeVisibilitySchema>;
 
@@ -25,6 +28,7 @@ export const FlowNodeSchema = z.object({
   title: z.string().min(1),
   subtitle: z.string().optional(),
   icon: z.string().optional().default('layers'),
+  accent: NodeAccentSchema.optional().default('neutral'),
   badge: z.string().optional(),
   badgeIcon: z.string().optional(),
   x: z.number().optional(),
@@ -101,6 +105,7 @@ export type FlowPicDocument = z.infer<typeof FlowPicDocumentSchema>;
 export interface EffectiveNode extends Required<Pick<FlowNode, 'id' | 'type' | 'title' | 'x' | 'y' | 'w' | 'h'>> {
   subtitle?: string;
   icon: string;
+  accent: NodeAccent;
   badge?: string;
   badgeIcon?: string;
   cols?: number;
@@ -137,7 +142,7 @@ export function buildAIPrompt(topic: string): string {
 
 【核心规范（坐标可省略，引擎内置 Dagre 自动层次排版 + 镜头自动聚焦！）】
 1. 节点类型 (type)：
-   - "card"：标准服务/设备卡片（title, subtitle, icon, badge）
+   - "card"：标准服务/设备卡片（title, subtitle, icon, badge, accent 可选 neutral|sky|emerald|amber|rose|violet）
    - "group"：底层虚线安全域/网络分组框（title, icon）
    - "grid-group"：工具集/集群网格容器（title, icon, cols, items:[{title, sub, icon}]；在特写分镜可通过 overrides 切换为 cols: 3）
 2. 可用图标 (icon)：
@@ -156,8 +161,8 @@ export function buildAIPrompt(topic: string): string {
   "logo": "layers",
   "autoPlayMs": 3600,
   "nodes": [
-    { "id": "client", "type": "card", "title": "Web Client", "subtitle": "客户端入口 · Entry", "icon": "monitor", "badge": "HTTPS" },
-    { "id": "api", "type": "card", "title": "API Gateway", "subtitle": "网关鉴权 · Gateway", "icon": "shield", "badge": "Edge" },
+    { "id": "client", "type": "card", "title": "Web Client", "subtitle": "客户端入口 · Entry", "icon": "monitor", "badge": "HTTPS", "accent": "sky" },
+    { "id": "api", "type": "card", "title": "API Gateway", "subtitle": "网关鉴权 · Gateway", "icon": "shield", "badge": "Edge", "accent": "emerald" },
     { "id": "workers", "type": "grid-group", "title": "核心引擎 Engines", "icon": "cpu", "cols": 3, "items": [
       { "title": "Engine A", "sub": "模块 A", "icon": "zap" },
       { "title": "Engine B", "sub": "模块 B", "icon": "workflow" },

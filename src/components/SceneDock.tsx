@@ -1,19 +1,18 @@
 import React, { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { FlowIcon } from './BrandIcons';
 
 export const SceneDock: React.FC = () => {
-  const { doc, sceneIdx, mode, isPlaying, setSceneIdx, nextScene } = useFlowStore();
+  const { doc, sceneIdx, mode, isPlaying, setSceneIdx, nextScene, addScene } = useFlowStore();
   const [progress, setProgress] = useState(0);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
 
-  // Reset progress on scene switch
   useEffect(() => {
     setProgress(0);
   }, [sceneIdx, doc]);
 
-  // Smooth auto-play timer matching the signature bottom progress bar
   useEffect(() => {
     if (!isPlaying || mode !== 'present' || doc.scenes.length <= 1) return;
     let rafId = 0;
@@ -63,6 +62,16 @@ export const SceneDock: React.FC = () => {
               </button>
             );
           })}
+          {mode === 'edit' && (
+            <button
+              type="button"
+              title="新建演示分镜"
+              onClick={addScene}
+              className="ml-1 inline-flex items-center gap-1 rounded-[7px] border border-dashed border-white/20 px-2 py-1.5 text-[11px] text-zinc-300 hover:border-white/50 hover:text-white hover:bg-white/5 cursor-pointer whitespace-nowrap"
+            >
+              <Plus size={12} /> 新建分镜
+            </button>
+          )}
         </div>
 
         {(scene?.captionZh || scene?.captionEn) && (

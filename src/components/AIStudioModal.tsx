@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Loader2, Sparkles, X } from 'lucide-react';
+import { PRESET_CATALOG } from '../data/presets';
 import { buildAIPrompt, parseFlowPicJSON } from '../schema/flowpic';
 import { loadAIConfig, saveAIConfig, useFlowStore, type AIConfig } from '../store/useFlowStore';
 
@@ -11,14 +12,13 @@ interface AIStudioModalProps {
 type ModalTab = 'generate' | 'prompt' | 'json' | 'presets';
 
 export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) => {
-  const { doc, setDoc, loadPreset, notify } = useFlowStore();
+  const { doc, setDoc, createProject, notify } = useFlowStore();
   const [tab, setTab] = useState<ModalTab>('generate');
   const [topic, setTopic] = useState('个人多端 AI 智能体工作流');
   const [jsonText, setJsonText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // BYOK OpenAI-compatible API settings (stored locally in browser)
   const [aiCfg, setAiCfg] = useState<AIConfig>(loadAIConfig);
   const [generating, setGenerating] = useState(false);
 
@@ -74,9 +74,9 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         setError(parsed.error);
         return;
       }
-      setDoc(parsed.data, true);
+      createProject('blank', parsed.data);
       onClose();
-      notify('AI 已生成并完成自动排版');
+      notify('AI 已新建画布并完成自动排版');
     } catch (err) {
       setError(err instanceof Error ? err.message : '请求失败，请检查 Base URL 与跨域配置');
     } finally {
@@ -84,15 +84,19 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
     }
   };
 
-  const handleApplyJson = () => {
+  const handleApplyJson = (asNewProject: boolean) => {
     const parsed = parseFlowPicJSON(jsonText);
     if (!parsed.ok) {
       setError(parsed.error);
       return;
     }
-    setDoc(parsed.data, true);
+    if (asNewProject) {
+      createProject('blank', parsed.data);
+    } else {
+      setDoc(parsed.data, true);
+      notify('已通过 Zod 校验并更新当前画布');
+    }
     onClose();
-    notify('已通过 Zod 校验并渲染新流程图');
   };
 
   const handleCopyPrompt = () => {
@@ -117,7 +121,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Sparkles size={15} />
-            <span>AI 同款出图 · Schema JSON · 模板库</span>
+            <span>AI 同款出图 · Schema JSON · 多场景模板库</span>
           </div>
           <button
             type="button"
@@ -133,7 +137,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
             ['generate', 'AI 一键直出 (BYOK)'],
             ['prompt', '复制 AI 提示词 (免 Key)'],
             ['json', '导入 / 编辑 JSON'],
-            ['presets', '内置模板库'],
+            ['presets', '6 大场景模板库'],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -157,7 +161,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
           {tab === 'generate' && (
             <>
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs text-zinc-400">描述你想画的架构或流程</label>
+                <label className="text-xs text-zinc-400">描述你想画的架构或流程（将自动新建独立画布）</label>
                 <textarea
                   rows={3}
                   className={inputCls}
@@ -202,7 +206,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
 
               <div className="flex items-center justify-between pt-1">
                 <span className="text-[11px] text-zinc-500">
-                  生成结果经 Zod 严格校验，省略坐标时自动调用 Dagre 层次排版。
+                  生成结果经 Zod 校验，省略坐标时自动调用 Dagre 层次排版。
                 </span>
                 <button
                   type="button"
@@ -211,7 +215,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
                   className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-4 py-2 text-xs font-semibold hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
                 >
                   {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                  <span>{generating ? '生成中...' : '立即生成并排版'}</span>
+                  <span>{generating ? '生成中...' : '生成并新建画布'}</span>
                 </button>
               </div>
             </>
@@ -261,7 +265,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
                 onChange={(e) => setJsonText(e.target.value)}
               />
               {error && <div className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</div>}
-              <div className="flex justify-between gap-2">
+              <div className="flex justify-between gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={() => {
@@ -272,51 +276,44 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
                 >
                   复制 JSON
                 </button>
-                <button
-                  type="button"
-                  onClick={handleApplyJson}
-                  className="rounded-lg bg-white text-[#09090b] px-4 py-1.5 text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
-                >
-                  校验并立即渲染
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleApplyJson(true)}
+                    className="rounded-lg border border-white/15 bg-white/8 px-3.5 py-1.5 text-xs text-white hover:bg-white/15 cursor-pointer"
+                  >
+                    另存为新画布
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyJson(false)}
+                    className="rounded-lg bg-white text-[#09090b] px-4 py-1.5 text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
+                  >
+                    覆盖当前画布
+                  </button>
+                </div>
               </div>
             </>
           )}
 
           {tab === 'presets' && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {[
-                {
-                  key: 'personal' as const,
-                  title: 'Personal Agent Stack',
-                  desc: '1:1 复刻原视频的 7 分镜架构：NetBird 专网、Forcas/Orca 客户端、三机算力、9→3×3 网格形变与共享记忆。',
-                  meta: '10 节点 · 7 分镜',
-                },
-                {
-                  key: 'rag' as const,
-                  title: 'Enterprise AI RAG Pipeline',
-                  desc: '企业级检索增强生成与多模型路由架构，演示同款语言在云原生架构上的复用。',
-                  meta: '7 节点 · 4 分镜',
-                },
-                {
-                  key: 'blank' as const,
-                  title: '空白起步画布',
-                  desc: '仅含 2 个基础节点与 1 个分镜，适合完全从零亲手绘制。',
-                  meta: '2 节点 · 1 分镜',
-                },
-              ].map((p) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {PRESET_CATALOG.map((p) => (
                 <button
                   key={p.key}
                   type="button"
                   onClick={() => {
-                    loadPreset(p.key);
+                    createProject(p.key);
                     onClose();
                   }}
                   className="text-left rounded-xl border border-white/10 bg-[#18181d] p-4 hover:border-white/45 hover:bg-[#1f1f26] transition-all flex flex-col gap-1.5 cursor-pointer"
                 >
-                  <div className="text-[13px] font-semibold text-white">{p.title}</div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[13px] font-semibold text-white truncate">{p.title}</span>
+                    <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] text-zinc-300 shrink-0">{p.category}</span>
+                  </div>
                   <div className="text-[11.5px] text-zinc-400 leading-relaxed flex-1">{p.desc}</div>
-                  <div className="text-[10.5px] text-zinc-500 pt-1">{p.meta}</div>
+                  <div className="text-[10.5px] text-zinc-500 pt-1">{p.meta} · 点击新建独立画布</div>
                 </button>
               ))}
             </div>

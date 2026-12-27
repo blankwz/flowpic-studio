@@ -38,7 +38,6 @@ export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPic
   g.setDefaultEdgeLabel(() => ({}));
 
   const nonGroupNodes = doc.nodes.filter((n) => n.type !== 'group');
-  const groupNodes = doc.nodes.filter((n) => n.type === 'group');
 
   nonGroupNodes.forEach((n) => {
     const { w, h } = getDefaultNodeSize(n);
@@ -53,7 +52,6 @@ export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPic
 
   dagre.layout(g);
 
-  // Compute bounding box to center horizontally on the 1280x620 stage
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -80,9 +78,7 @@ export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPic
   const updatedNodes: FlowNode[] = doc.nodes.map((n) => {
     if (n.type === 'group') {
       if (!forceAll && typeof n.x === 'number' && typeof n.y === 'number') return n;
-      // Wrap inner non-group nodes neatly as a dashed overlay
       const padX = 36;
-      const padY = 28;
       return {
         ...n,
         x: Math.round(Math.max(40, (Number.isFinite(minX) ? minX + offsetX : 120) - padX)),
@@ -104,7 +100,6 @@ export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPic
     };
   });
 
-  // Clear stale scene overrides when force-re-laying out
   const updatedScenes = forceAll
     ? doc.scenes.map((sc) => ({ ...sc, overrides: undefined, camera: { scale: 1, tx: 0, ty: 0, autoFit: true } }))
     : doc.scenes;
@@ -126,6 +121,7 @@ export function resolveEffectiveNode(node: FlowNode, scene: FlowScene): Effectiv
     title: ov?.title ?? node.title,
     subtitle: ov?.subtitle ?? node.subtitle,
     icon: ov?.icon ?? node.icon ?? 'layers',
+    accent: node.accent ?? 'neutral',
     badge: node.badge,
     badgeIcon: node.badgeIcon,
     x: ov?.x ?? node.x ?? 500,
@@ -139,9 +135,6 @@ export function resolveEffectiveNode(node: FlowNode, scene: FlowScene): Effectiv
   };
 }
 
-/**
- * Automatic camera framing: computes ideal scale & translation to center focus/context nodes.
- */
 export function resolveSceneCamera(nodes: EffectiveNode[], scene: FlowScene): { scale: number; tx: number; ty: number } {
   const cam: Camera | undefined = scene.camera;
   if (cam && !cam.autoFit) {

@@ -1,8 +1,17 @@
 import React from 'react';
-import { Copy, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, Eye, Sparkles, Trash2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
-import type { NodeVisibility, PortSide } from '../schema/flowpic';
+import type { NodeAccent, NodeVisibility, PortSide } from '../schema/flowpic';
 import { AVAILABLE_ICONS, FlowIcon } from './BrandIcons';
+
+const ACCENT_SWATCHES: { key: NodeAccent; label: string; dot: string }[] = [
+  { key: 'neutral', label: '默认白', dot: 'bg-zinc-200' },
+  { key: 'sky', label: '天空蓝', dot: 'bg-sky-400' },
+  { key: 'emerald', label: '翡翠绿', dot: 'bg-emerald-400' },
+  { key: 'amber', label: '琥珀黄', dot: 'bg-amber-400' },
+  { key: 'rose', label: '珊瑚红', dot: 'bg-rose-400' },
+  { key: 'violet', label: '紫罗兰', dot: 'bg-violet-400' },
+];
 
 export const Inspector: React.FC = () => {
   const {
@@ -20,6 +29,9 @@ export const Inspector: React.FC = () => {
     deleteEdge,
     updateCurrentScene,
     setSceneNodeState,
+    focusOnlyNodeInScene,
+    resetAllNodesVisibleInScene,
+    moveScene,
     duplicateScene,
     deleteScene,
     loadPreset,
@@ -90,13 +102,39 @@ export const Inspector: React.FC = () => {
               onClick={() => loadPreset('personal')}
               className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer"
             >
-              恢复原视频默认模板
+              重置当前画布为默认模板
             </button>
           </>
         )}
 
         {inspectorTab === 'scene' && scene && (
           <>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-zinc-400">
+                分镜顺序：{sceneIdx + 1} / {doc.scenes.length}
+              </span>
+              <div className="inline-flex gap-1">
+                <button
+                  type="button"
+                  disabled={sceneIdx === 0}
+                  onClick={() => moveScene(-1)}
+                  title="向左移动分镜"
+                  className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                >
+                  <ArrowLeft size={12} />
+                </button>
+                <button
+                  type="button"
+                  disabled={sceneIdx >= doc.scenes.length - 1}
+                  onClick={() => moveScene(1)}
+                  title="向右移动分镜"
+                  className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                >
+                  <ArrowRight size={12} />
+                </button>
+              </div>
+            </div>
+
             <div className="flex flex-col gap-1">
               <label className={labelCls}>分镜标签名称</label>
               <input className={inputCls} value={scene.label} onChange={(e) => updateCurrentScene({ label: e.target.value })} />
@@ -185,6 +223,24 @@ export const Inspector: React.FC = () => {
               </div>
             )}
 
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={resetAllNodesVisibleInScene}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                <Eye size={12} /> 全员常规显示
+              </button>
+              <button
+                type="button"
+                disabled={!selectedNode}
+                onClick={() => selectedNode && focusOnlyNodeInScene(selectedNode.id)}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/5 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+              >
+                <Sparkles size={12} /> 仅高亮选中
+              </button>
+            </div>
+
             <div className="flex flex-col gap-1.5">
               <label className={labelCls}>各节点聚光状态</label>
               {doc.nodes.map((n) => {
@@ -242,7 +298,7 @@ export const Inspector: React.FC = () => {
         {inspectorTab === 'element' && selectedNode && (
           <>
             <div className="flex flex-col gap-1">
-              <label className={labelCls}>节点标题 Title</label>
+              <label className={labelCls}>节点标题 Title（也可双击画布卡片直接编辑）</label>
               <input
                 className={inputCls}
                 value={selectedNode.title}
@@ -270,6 +326,30 @@ export const Inspector: React.FC = () => {
                   />
                 </div>
               </>
+            )}
+
+            {selectedNode.type !== 'group' && (
+              <div className="flex flex-col gap-1">
+                <label className={labelCls}>主题色边框 Accent</label>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {ACCENT_SWATCHES.map((sw) => {
+                    const active = (selectedNode.accent ?? 'neutral') === sw.key;
+                    return (
+                      <button
+                        key={sw.key}
+                        type="button"
+                        title={sw.label}
+                        onClick={() => updateNode(selectedNode.id, { accent: sw.key })}
+                        className={`h-7 rounded-md border flex items-center justify-center cursor-pointer ${
+                          active ? 'border-white bg-white/12' : 'border-white/10 bg-[#0b0b0e] hover:bg-white/5'
+                        }`}
+                      >
+                        <span className={`w-3 h-3 rounded-full ${sw.dot}`} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             {selectedNode.type === 'grid-group' && (
@@ -418,10 +498,11 @@ export const Inspector: React.FC = () => {
         )}
 
         {inspectorTab === 'element' && !selectedNode && !selectedEdge && (
-          <div className="text-xs text-zinc-400 leading-relaxed">
-            点击画布上的任意<strong className="text-zinc-100">卡片、分组框或连线</strong>进行编辑，或直接拖拽调整位置。<br />
-            <br />
-            支持 <kbd className="rounded bg-white/10 px-1 py-0.5 text-[10px]">Ctrl+Z</kbd> 撤销与 <kbd className="rounded bg-white/10 px-1 py-0.5 text-[10px]">Dagre</kbd> 一键智能排版。
+          <div className="text-xs text-zinc-400 leading-relaxed space-y-2">
+            <div><strong className="text-zinc-100">双击卡片</strong>：直接在画布上原地改字。</div>
+            <div><strong className="text-zinc-100">悬停边缘圆点拖拽</strong>：直接拖出正交连线到目标节点。</div>
+            <div><strong className="text-zinc-100">右键画布/节点/连线</strong>：快捷新建、复制、聚光或删除。</div>
+            <div><strong className="text-zinc-100">Ctrl + 滚轮</strong>：缩放编辑画布；<strong className="text-zinc-100">Ctrl + Z</strong>：撤销。</div>
           </div>
         )}
       </div>
