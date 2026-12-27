@@ -51,7 +51,7 @@ const CUSTOM_BRAND_ICONS: Record<string, (size: number) => React.ReactNode> = {
     </svg>
   ),
   orca: (s) => (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="#f4f4f5" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="#f4f4f5" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 15c3.5-5.5 9-7.5 14-5.5 1 .4 2 1.2 2.5 2-2.5.3-4.2 1.4-5.5 3-1.4 1.7-3.5 2.5-6.5 2.5-1.8 0-3.2-.7-4.5-2z" />
       <path d="M12 8.8c.5-2 1.6-3.3 3-3.8-.3 1.4-.2 2.7.2 3.8" />
       <circle cx="16.5" cy="11.2" r="0.8" fill="#f4f4f5" />
@@ -76,7 +76,7 @@ const CUSTOM_BRAND_ICONS: Record<string, (size: number) => React.ReactNode> = {
     </svg>
   ),
   docker: (s) => (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="#e4e4e7" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
       <rect x="3" y="10" width="4" height="3" />
       <rect x="8" y="10" width="4" height="3" />
       <rect x="13" y="10" width="4" height="3" />
@@ -85,7 +85,7 @@ const CUSTOM_BRAND_ICONS: Record<string, (size: number) => React.ReactNode> = {
     </svg>
   ),
   k8s: (s) => (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="#e4e4e7" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
       <polygon points="12 2 20 7 20 17 12 22 4 17 4 7 12 2" />
       <circle cx="12" cy="12" r="3" />
       <path d="M12 2v7M20 7l-5.5 3.5M20 17l-5.5-3.5M12 22v-7M4 17l5.5-3.5M4 7l5.5 3.5" />
@@ -179,7 +179,8 @@ export const FlowIcon: React.FC<{ name?: string; size?: number; className?: stri
   const custom = CUSTOM_BRAND_ICONS[name];
   if (custom) return <span className={`inline-flex items-center justify-center shrink-0 ${className}`}>{custom(size)}</span>;
 
-  const props = { size, strokeWidth: 1.85, className: `shrink-0 ${className}` };
+  // All generic infrastructure & workflow icons stay crisp monochrome to match the obsidian aesthetic
+  const props = { size, strokeWidth: 1.7, className: `shrink-0 text-zinc-200 ${className}` };
   switch (name) {
     case 'cloud': return <Cloud {...props} />;
     case 'lock': return <Lock {...props} />;
@@ -194,19 +195,19 @@ export const FlowIcon: React.FC<{ name?: string; size?: number; className?: stri
     case 'cpu': return <Cpu {...props} />;
     case 'terminal': return <Terminal {...props} />;
     case 'code': return <Code2 {...props} />;
-    case 'zap': return <Zap {...props} className={`shrink-0 text-amber-400 ${className}`} />;
-    case 'shield': return <Shield {...props} className={`shrink-0 text-sky-400 ${className}`} />;
+    case 'zap': return <Zap {...props} />;
+    case 'shield': return <Shield {...props} />;
     case 'box': return <Box {...props} />;
     case 'package': return <Package {...props} />;
     case 'activity': return <Activity {...props} />;
-    case 'flame': return <Flame {...props} className={`shrink-0 text-orange-400 ${className}`} />;
+    case 'flame': return <Flame {...props} />;
     case 'gauge': return <Gauge {...props} />;
     case 'git-branch': return <GitBranch {...props} />;
     case 'git-merge': return <GitMerge {...props} />;
     case 'webhook': return <Webhook {...props} />;
     case 'key': return <Key {...props} />;
     case 'bot': return <Bot {...props} />;
-    case 'brain': return <Brain {...props} className={`shrink-0 text-violet-400 ${className}`} />;
+    case 'brain': return <Brain {...props} />;
     case 'network': return <Network {...props} />;
     case 'wifi': return <Wifi {...props} />;
     case 'router': return <Router {...props} />;
@@ -217,8 +218,8 @@ export const FlowIcon: React.FC<{ name?: string; size?: number; className?: stri
     case 'bell': return <Bell {...props} />;
     case 'file-text': return <FileText {...props} />;
     case 'folder': return <Folder {...props} />;
-    case 'check-circle': return <CheckCircle2 {...props} className={`shrink-0 text-emerald-400 ${className}`} />;
-    case 'alert': return <AlertTriangle {...props} className={`shrink-0 text-amber-400 ${className}`} />;
+    case 'check-circle': return <CheckCircle2 {...props} />;
+    case 'alert': return <AlertTriangle {...props} />;
     case 'clock': return <Clock {...props} />;
     case 'search': return <Search {...props} />;
     default: return <Layers {...props} />;

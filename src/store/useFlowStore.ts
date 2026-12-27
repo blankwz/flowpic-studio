@@ -272,17 +272,17 @@ export const useFlowStore = create<FlowState>()(
             ],
           };
         } else if (type === 'decision') {
-          const w = 184, h = 96;
-          node = { id, type: 'decision', title: '条件判断?', subtitle: 'Yes / No', icon: 'git-branch', accent: 'amber', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+          const w = 232, h = 64;
+          node = { id, type: 'decision', title: '条件判断?', subtitle: '分支路由 · Branch', icon: 'git-branch', accent: 'neutral', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
         } else if (type === 'database') {
-          const w = 224, h = 84;
-          node = { id, type: 'database', title: 'PostgreSQL', subtitle: '主存储 · Primary DB', icon: 'database', accent: 'sky', borderStyle: 'solid', status: 'online', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+          const w = 260, h = 66;
+          node = { id, type: 'database', title: 'PostgreSQL', subtitle: '持久化存储 · Storage', icon: 'database', accent: 'neutral', borderStyle: 'solid', status: 'none', badge: 'Storage', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
         } else if (type === 'pill') {
-          const w = 184, h = 44;
-          node = { id, type: 'pill', title: 'Start / Trigger', icon: 'zap', accent: 'emerald', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+          const w = 188, h = 42;
+          node = { id, type: 'pill', title: 'Trigger · Event', icon: 'zap', accent: 'neutral', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
         } else if (type === 'note') {
-          const w = 248, h = 88;
-          node = { id, type: 'note', title: '架构批注 Note', subtitle: '记录关键设计权衡、SLA 指标或注意事项。', icon: 'file-text', accent: 'amber', borderStyle: 'solid', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
+          const w = 256, h = 84;
+          node = { id, type: 'note', title: '架构批注', subtitle: '记录关键设计权衡、SLA 指标或注意事项。', icon: 'file-text', accent: 'neutral', borderStyle: 'dashed', status: 'none', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
         } else {
           const w = 272, h = 64;
           node = { id, type: 'card', title: '新节点 Node', subtitle: '双击可直接改字', icon: 'server', accent: 'neutral', borderStyle: 'solid', status: 'none', badge: 'Service', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
@@ -495,9 +495,9 @@ export const useFlowStore = create<FlowState>()(
           strokeStyle: 'solid',
           curve: 'orthogonal',
           markerStart: 'dot',
-          markerEnd: 'arrow',
+          markerEnd: 'dot',
           color: 'neutral',
-          strokeWidth: 1.35,
+          strokeWidth: 1.3,
           pulse: true,
         };
         const doc = get().doc;

@@ -14,20 +14,21 @@ const MORPH_TRANSITION = {
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
+// Restrained, architectural obsidian palette matching Personal Agent Stack
 const ACCENT_HEX: Record<NodeAccent, { border: string; focus: string; glow: string; edge: string; edgeActive: string; pulse: string }> = {
-  neutral: { border: 'rgba(255,255,255,0.12)', focus: 'rgba(255,255,255,0.88)', glow: 'rgba(255,255,255,0.22)', edge: 'rgba(255,255,255,0.22)', edgeActive: 'rgba(255,255,255,0.52)', pulse: '#ffffff' },
-  sky: { border: 'rgba(56,189,248,0.32)', focus: 'rgba(56,189,248,0.92)', glow: 'rgba(56,189,248,0.34)', edge: 'rgba(56,189,248,0.38)', edgeActive: 'rgba(56,189,248,0.88)', pulse: '#38bdf8' },
-  emerald: { border: 'rgba(52,211,153,0.32)', focus: 'rgba(52,211,153,0.92)', glow: 'rgba(52,211,153,0.34)', edge: 'rgba(52,211,153,0.38)', edgeActive: 'rgba(52,211,153,0.88)', pulse: '#34d399' },
-  amber: { border: 'rgba(251,191,36,0.32)', focus: 'rgba(251,191,36,0.92)', glow: 'rgba(251,191,36,0.34)', edge: 'rgba(251,191,36,0.38)', edgeActive: 'rgba(251,191,36,0.88)', pulse: '#fbbf24' },
-  rose: { border: 'rgba(251,113,133,0.32)', focus: 'rgba(251,113,133,0.92)', glow: 'rgba(251,113,133,0.34)', edge: 'rgba(251,113,133,0.38)', edgeActive: 'rgba(251,113,133,0.88)', pulse: '#fb7185' },
-  violet: { border: 'rgba(167,139,250,0.32)', focus: 'rgba(167,139,250,0.92)', glow: 'rgba(167,139,250,0.34)', edge: 'rgba(167,139,250,0.38)', edgeActive: 'rgba(167,139,250,0.88)', pulse: '#a78bfa' },
+  neutral: { border: 'rgba(255,255,255,0.10)', focus: 'rgba(255,255,255,0.88)', glow: 'rgba(255,255,255,0.14)', edge: 'rgba(255,255,255,0.20)', edgeActive: 'rgba(255,255,255,0.48)', pulse: '#f4f4f5' },
+  sky: { border: 'rgba(125,211,252,0.20)', focus: 'rgba(125,211,252,0.78)', glow: 'rgba(56,189,248,0.18)', edge: 'rgba(125,211,252,0.28)', edgeActive: 'rgba(125,211,252,0.72)', pulse: '#7dd3fc' },
+  emerald: { border: 'rgba(110,231,183,0.20)', focus: 'rgba(110,231,183,0.78)', glow: 'rgba(52,211,153,0.18)', edge: 'rgba(110,231,183,0.28)', edgeActive: 'rgba(110,231,183,0.72)', pulse: '#6ee7b7' },
+  amber: { border: 'rgba(252,211,77,0.20)', focus: 'rgba(252,211,77,0.78)', glow: 'rgba(251,191,36,0.18)', edge: 'rgba(252,211,77,0.28)', edgeActive: 'rgba(252,211,77,0.72)', pulse: '#fcd34d' },
+  rose: { border: 'rgba(253,164,175,0.20)', focus: 'rgba(253,164,175,0.78)', glow: 'rgba(251,113,133,0.18)', edge: 'rgba(253,164,175,0.28)', edgeActive: 'rgba(253,164,175,0.72)', pulse: '#fda4af' },
+  violet: { border: 'rgba(196,181,253,0.20)', focus: 'rgba(196,181,253,0.78)', glow: 'rgba(167,139,250,0.18)', edge: 'rgba(196,181,253,0.28)', edgeActive: 'rgba(196,181,253,0.72)', pulse: '#c4b5fd' },
 };
 
 const STATUS_DOT_CLS: Record<NodeStatus, string> = {
   none: '',
-  online: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]',
-  busy: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)] animate-pulse',
-  error: 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.85)] animate-pulse',
+  online: 'bg-emerald-400/90 shadow-[0_0_6px_rgba(52,211,153,0.65)]',
+  busy: 'bg-amber-400/90 shadow-[0_0_6px_rgba(251,191,36,0.65)] animate-pulse',
+  error: 'bg-rose-400/90 shadow-[0_0_6px_rgba(251,113,133,0.7)] animate-pulse',
   idle: 'bg-zinc-500',
 };
 
@@ -35,17 +36,22 @@ function getFrameInlineStyle(accent: NodeAccent, borderStyle: BorderStyle, isFoc
   const pal = ACCENT_HEX[accent] ?? ACCENT_HEX.neutral;
   const color = isFocus ? pal.focus : pal.border;
   const cssBorderStyle: React.CSSProperties['borderStyle'] =
-    borderStyle === 'dashed' ? 'dashed' : borderStyle === 'dotted' ? 'dotted' : borderStyle === 'double' ? 'double' : 'solid';
-  const borderWidth = borderStyle === 'double' ? '3px' : '1px';
+    borderStyle === 'dashed' ? 'dashed' : borderStyle === 'dotted' ? 'dotted' : 'solid';
 
-  let boxShadow = isGroup ? 'none' : '0 4px 18px rgba(0,0,0,0.35)';
-  if (borderStyle === 'glow') {
-    boxShadow = `0 0 0 1px ${pal.glow}, 0 0 24px ${pal.glow}, 0 8px 28px rgba(0,0,0,0.5)`;
+  const baseShadow = isGroup
+    ? 'none'
+    : 'inset 0 1px 0 rgba(255,255,255,0.045), 0 4px 18px rgba(0,0,0,0.38)';
+
+  let boxShadow = baseShadow;
+  if (borderStyle === 'double') {
+    boxShadow = `inset 0 0 0 3px #09090b, inset 0 0 0 4px ${isFocus ? pal.focus : 'rgba(255,255,255,0.14)'}, 0 6px 24px rgba(0,0,0,0.45)`;
+  } else if (borderStyle === 'glow') {
+    boxShadow = `inset 0 1px 0 rgba(255,255,255,0.06), 0 0 0 1px ${pal.glow}, 0 0 22px ${pal.glow}, 0 8px 28px rgba(0,0,0,0.52)`;
   } else if (isFocus && !isGroup) {
-    boxShadow = `0 0 0 1px ${pal.glow}, 0 8px 32px rgba(0,0,0,0.58)`;
+    boxShadow = `inset 0 1px 0 rgba(255,255,255,0.07), 0 0 0 1px ${pal.glow}, 0 10px 34px rgba(0,0,0,0.62)`;
   }
 
-  return { borderColor: color, borderStyle: cssBorderStyle, borderWidth, boxShadow };
+  return { borderColor: color, borderStyle: cssBorderStyle, borderWidth: '1px', boxShadow };
 }
 
 interface StageProps {
@@ -200,7 +206,6 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     };
   };
 
-  // Marquee box-selection on empty canvas drag in Edit mode
   const startMarquee = (e: React.PointerEvent) => {
     if (mode !== 'edit' || e.button !== 0 || connectMode) return;
     setContextMenu(null);
@@ -222,15 +227,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
         const minY = Math.min(startPt.y, endPt.y);
         const maxY = Math.max(startPt.y, endPt.y);
         const hitIds = effectiveNodes
-          .filter(
-            (n) =>
-              n.vis !== 'hidden' &&
-              n.type !== 'group' &&
-              n.x + n.w >= minX &&
-              n.x <= maxX &&
-              n.y + n.h >= minY &&
-              n.y <= maxY
-          )
+          .filter((n) => n.vis !== 'hidden' && n.type !== 'group' && n.x + n.w >= minX && n.x <= maxX && n.y + n.h >= minY && n.y <= maxY)
           .map((n) => n.id);
         setSelectedNodeIds(hitIds);
         justFinishedMarqueeRef.current = true;
@@ -306,17 +303,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
       return;
     }
 
-    // Shift+Click toggles multi-selection
     if (e.shiftKey && !isResize) {
       toggleSelectNode(node.id);
       return;
     }
 
-    // Determine whether we are dragging a multi-selection batch or a single node
     const isPartOfBatch = !isResize && selectedNodeIds.length > 1 && selectedNodeIds.includes(node.id);
-    if (!isPartOfBatch) {
-      select('node', node.id);
-    }
+    if (!isPartOfBatch) select('node', node.id);
 
     const activeIds = isPartOfBatch ? selectedNodeIds : [node.id];
     const startX = e.clientX;
@@ -511,15 +504,16 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                 </feMerge>
               </filter>
 
+              {/* Refined Linear-style thin open-chevron arrows & crisp diamonds */}
               {(Object.keys(ACCENT_HEX) as NodeAccent[]).map((colorKey) => {
-                const fill = ACCENT_HEX[colorKey].pulse;
+                const stroke = ACCENT_HEX[colorKey].pulse;
                 return (
                   <React.Fragment key={colorKey}>
-                    <marker id={`arrow-${colorKey}`} viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-                      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill={fill} />
+                    <marker id={`arrow-${colorKey}`} viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                      <path d="M 2 2 L 7.5 5 L 2 8" fill="none" stroke={stroke} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                     </marker>
-                    <marker id={`diamond-${colorKey}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                      <path d="M 5 1 L 9 5 L 5 9 L 1 5 z" fill="#09090b" stroke={fill} strokeWidth="1.4" />
+                    <marker id={`diamond-${colorKey}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                      <path d="M 5 1.5 L 8.5 5 L 5 8.5 L 1.5 5 z" fill="#09090b" stroke={stroke} strokeWidth="1.35" />
                     </marker>
                   </React.Fragment>
                 );
@@ -539,11 +533,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
               const colorKey: NodeAccent = edge.color ?? 'neutral';
               const pal = ACCENT_HEX[colorKey];
               const strokeColor = isSelected ? '#60a5fa' : isFocus ? pal.edgeActive : pal.edge;
-              const strokeWidth = isSelected ? Math.max(2.2, (edge.strokeWidth ?? 1.35) + 0.6) : (edge.strokeWidth ?? 1.35);
+              const strokeWidth = isSelected ? Math.max(2.1, (edge.strokeWidth ?? 1.3) + 0.55) : (edge.strokeWidth ?? 1.3);
 
               const stStyle = edge.strokeStyle ?? (edge.dashed ? 'dashed' : 'solid');
               const dashArray =
-                stStyle === 'dashed' ? '6 4' : stStyle === 'dotted' ? '2 4' : stStyle === 'animated-dash' ? '6 6' : undefined;
+                stStyle === 'dashed' ? '5 4' : stStyle === 'dotted' ? '1.8 4' : stStyle === 'animated-dash' ? '6 6' : undefined;
               const markerStart = edge.markerStart ?? 'dot';
               const markerEnd = edge.markerEnd ?? 'dot';
               const estW = edge.label ? Math.max(54, edge.label.length * 7.2 + 16) : 0;
@@ -581,13 +575,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     }}
                   />
                   {markerStart === 'dot' && (
-                    <circle cx={p1.x} cy={p1.y} r={3.1} fill="#09090b" stroke={isFocus ? pal.pulse : 'rgba(255,255,255,0.55)'} strokeWidth={1.25} />
+                    <circle cx={p1.x} cy={p1.y} r={3.0} fill="#09090b" stroke={isFocus ? pal.pulse : 'rgba(255,255,255,0.52)'} strokeWidth={1.25} />
                   )}
                   {markerEnd === 'dot' && (
-                    <circle cx={p2.x} cy={p2.y} r={3.1} fill="#09090b" stroke={isFocus ? pal.pulse : 'rgba(255,255,255,0.55)'} strokeWidth={1.25} />
+                    <circle cx={p2.x} cy={p2.y} r={3.0} fill="#09090b" stroke={isFocus ? pal.pulse : 'rgba(255,255,255,0.52)'} strokeWidth={1.25} />
                   )}
                   {!isDim && edge.pulse !== false && (
-                    <circle id={`fp-edge-pulse-${idx}`} cx={p1.x} cy={p1.y} r={2.6} fill={pal.pulse} filter="url(#fpPulseGlow)" opacity={0.9} />
+                    <circle id={`fp-edge-pulse-${idx}`} cx={p1.x} cy={p1.y} r={2.5} fill={pal.pulse} filter="url(#fpPulseGlow)" opacity={0.9} />
                   )}
                   {edge.label && (
                     <>
@@ -606,11 +600,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                 <path
                   d={buildEdgePath(wireDraft.startPt, wireDraft.curPt, wireDraft.fromPort, 'top', 'orthogonal')}
                   fill="none"
-                  stroke="#38bdf8"
-                  strokeWidth={2}
+                  stroke="#7dd3fc"
+                  strokeWidth={1.6}
                   strokeDasharray="5 4"
                 />
-                <circle cx={wireDraft.curPt.x} cy={wireDraft.curPt.y} r={4} fill="#38bdf8" />
+                <circle cx={wireDraft.curPt.x} cy={wireDraft.curPt.y} r={3.5} fill="#7dd3fc" />
               </g>
             )}
 
@@ -620,11 +614,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                 y={Math.min(marquee.y1, marquee.y2)}
                 width={Math.abs(marquee.x2 - marquee.x1)}
                 height={Math.abs(marquee.y2 - marquee.y1)}
-                fill="rgba(56,189,248,0.12)"
-                stroke="rgba(56,189,248,0.85)"
+                fill="rgba(125,211,252,0.08)"
+                stroke="rgba(125,211,252,0.75)"
                 strokeWidth={1.2}
                 strokeDasharray="4 3"
-                rx={4}
+                rx={6}
               />
             )}
           </svg>
@@ -642,11 +636,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                 node.vis === 'hidden' ? 0 : node.vis === 'dim' ? 0.14 : node.vis === 'context' ? 0.78 : 1;
 
               const baseRing = isWireHover
-                ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-[#09090b]'
+                ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
                 : isSource
-                  ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-[#09090b]'
+                  ? 'ring-2 ring-emerald-400/80 ring-offset-2 ring-offset-[#09090b]'
                   : isSelected && mode === 'edit'
-                    ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-[#09090b]'
+                    ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
                     : '';
 
               const frameStyle = getFrameInlineStyle(node.accent, node.borderStyle, isFocus, node.type === 'group');
@@ -691,8 +685,9 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     baseRing,
                   ].join(' ')}
                 >
+                  {/* 1. Group Container */}
                   {node.type === 'group' && (
-                    <div style={frameStyle} className={`w-full h-full rounded-2xl transition-colors duration-300 ${isFocus ? 'bg-white/[0.024]' : 'bg-white/[0.01]'}`}>
+                    <div style={frameStyle} className={`w-full h-full rounded-2xl transition-colors duration-300 ${isFocus ? 'bg-white/[0.022]' : 'bg-white/[0.01]'}`}>
                       <div className={`absolute -top-3 left-5 inline-flex items-center gap-1.5 rounded bg-[#09090b] px-2 py-0.5 text-[11.5px] whitespace-nowrap ${isFocus ? 'text-zinc-200' : 'text-zinc-400'}`}>
                         <FlowIcon name={node.icon} size={12} />
                         {isInlineEditing ? renderInlineInputs(true) : <span>{node.title}</span>}
@@ -700,6 +695,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </div>
                   )}
 
+                  {/* 2. Grid Container */}
                   {node.type === 'grid-group' && (
                     <div style={frameStyle} className={`w-full h-full rounded-[14px] flex flex-col overflow-hidden transition-all duration-300 ${node.variant === 'compact' ? 'justify-center px-4' : 'p-2.5 gap-2.5'} ${isFocus ? 'bg-[#121216]/95' : 'bg-[#101014]/88'}`}>
                       <div className="flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-zinc-200 shrink-0">
@@ -726,61 +722,131 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </div>
                   )}
 
+                  {/* 3. Decision / Branch Node — Unified Obsidian Architectural Card with Rotated Diamond Badge */}
                   {node.type === 'decision' && (
-                    <div className="relative w-full h-full flex items-center justify-center">
-                      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible">
-                        <polygon points="50,2 98,50 50,98 2,50" fill={isFocus ? '#18181f' : '#131317'} stroke={isFocus ? pal.focus : pal.border} strokeWidth={node.borderStyle === 'double' ? 2.6 : 1.5} strokeDasharray={node.borderStyle === 'dashed' ? '4 3' : node.borderStyle === 'dotted' ? '1.5 2.5' : undefined} vectorEffect="non-scaling-stroke" />
-                      </svg>
-                      <div className="relative z-10 px-6 text-center flex flex-col items-center justify-center gap-0.5 max-w-full">
-                        {isInlineEditing ? renderInlineInputs(false) : (
-                          <>
-                            <div className="text-[12.5px] font-semibold text-zinc-100 leading-tight truncate max-w-full">{node.title}</div>
-                            {node.subtitle && <div className="text-[10px] text-zinc-400 leading-tight truncate max-w-full">{node.subtitle}</div>}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {node.type === 'database' && (
-                    <div className="relative w-full h-full flex flex-col justify-center">
-                      <svg viewBox="0 0 200 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible">
-                        <path d="M 4 18 L 4 82 C 4 92 48 98 100 98 C 152 98 196 92 196 82 L 196 18 Z" fill={isFocus ? '#17171d' : '#131317'} stroke={isFocus ? pal.focus : pal.border} strokeWidth="1.5" strokeDasharray={node.borderStyle === 'dashed' ? '5 4' : node.borderStyle === 'dotted' ? '2 3' : undefined} vectorEffect="non-scaling-stroke" />
-                        <ellipse cx="100" cy="18" rx="96" ry="13" fill={isFocus ? '#1f1f27' : '#18181e'} stroke={isFocus ? pal.focus : pal.border} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-                      </svg>
-                      <div className="relative z-10 pt-4 px-4 flex items-center gap-2.5 min-w-0">
-                        <FlowIcon name={node.icon || 'database'} size={18} />
-                        {isInlineEditing ? renderInlineInputs(false) : (
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[13px] font-semibold text-zinc-100 truncate">{node.title}</div>
-                            {node.subtitle && <div className="text-[10.5px] text-zinc-400 truncate">{node.subtitle}</div>}
+                    <div
+                      style={frameStyle}
+                      className={`w-full h-full rounded-[13px] px-4 flex items-center justify-between gap-3 transition-all duration-300 ${
+                        isFocus ? 'bg-[#17171d]' : 'bg-[#131316]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-7 h-7 rounded-md border border-white/15 bg-white/[0.04] rotate-45 flex items-center justify-center shrink-0 ml-0.5">
+                          <div className="-rotate-45">
+                            <FlowIcon name={node.icon || 'git-branch'} size={13} />
+                          </div>
+                        </div>
+                        {isInlineEditing ? (
+                          renderInlineInputs(false)
+                        ) : (
+                          <div className="flex flex-col min-w-0">
+                            <div className="text-[13px] font-semibold text-zinc-100 truncate leading-tight">{node.title}</div>
+                            {node.subtitle && (
+                              <div className="text-[10.5px] text-zinc-400 truncate mt-0.5 leading-tight">{node.subtitle}</div>
+                            )}
                           </div>
                         )}
-                        {node.status !== 'none' && <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT_CLS[node.status]}`} />}
+                      </div>
+                      {!isInlineEditing && (
+                        <span className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium tracking-wider uppercase text-zinc-400 shrink-0">
+                          IF
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 4. Database / Storage Node — Sleek Stacked-Plate Obsidian Card (Zero Clunky Visio Ellipses!) */}
+                  {node.type === 'database' && (
+                    <div className="relative w-full h-full">
+                      {/* Subtle stacked bottom plate suggesting persistent storage */}
+                      <div
+                        className="absolute inset-x-2 -bottom-1.5 h-3 rounded-b-[11px] border border-t-0 bg-[#0e0e11]"
+                        style={{ borderColor: isFocus ? pal.focus : pal.border }}
+                      />
+                      <div
+                        style={frameStyle}
+                        className={`relative z-10 w-full h-full rounded-[13px] px-4 flex items-center justify-between gap-3 transition-all duration-300 ${
+                          isFocus ? 'bg-[#17171d]' : 'bg-[#131316]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="relative w-8 h-8 rounded-lg border border-white/10 bg-white/[0.035] flex items-center justify-center shrink-0">
+                            <FlowIcon name={node.icon || 'database'} size={17} />
+                            {node.status !== 'none' && (
+                              <span className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[#131316] ${STATUS_DOT_CLS[node.status]}`} />
+                            )}
+                          </div>
+                          {isInlineEditing ? (
+                            renderInlineInputs(false)
+                          ) : (
+                            <div className="flex flex-col min-w-0">
+                              <div className="text-[13.5px] font-semibold text-zinc-100 truncate leading-tight">{node.title}</div>
+                              {node.subtitle && (
+                                <div className="text-[11px] text-zinc-400 truncate mt-0.5 leading-tight">{node.subtitle}</div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {!isInlineEditing && (
+                          <span className="rounded-md border border-white/8 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-zinc-400 shrink-0">
+                            {node.badge || 'Storage'}
+                          </span>
+                        )}
                       </div>
                     </div>
                   )}
 
+                  {/* 5. Pill Start/End/Trigger Node — Exact match to Video's Compact Pills */}
                   {node.type === 'pill' && (
-                    <div style={frameStyle} className={`w-full h-full rounded-full px-4 flex items-center justify-center gap-2 transition-all duration-300 ${isFocus ? 'bg-[#17171d]' : 'bg-[#121216]'}`}>
-                      <FlowIcon name={node.icon || 'zap'} size={15} />
-                      {isInlineEditing ? renderInlineInputs(true) : <span className="text-[12.5px] font-semibold text-zinc-100 truncate">{node.title}</span>}
-                      {node.status !== 'none' && <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT_CLS[node.status]}`} />}
+                    <div
+                      style={frameStyle}
+                      className={`w-full h-full rounded-full px-4 flex items-center justify-center gap-2 transition-all duration-300 ${
+                        isFocus ? 'bg-[#17171d]' : 'bg-[#111115]'
+                      }`}
+                    >
+                      <FlowIcon name={node.icon || 'zap'} size={14} />
+                      {isInlineEditing ? (
+                        renderInlineInputs(true)
+                      ) : (
+                        <span className="text-[12.5px] font-medium text-zinc-100 truncate">{node.title}</span>
+                      )}
+                      {node.status !== 'none' && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT_CLS[node.status]}`} />}
                     </div>
                   )}
 
+                  {/* 6. Editorial Annotation Note Card — Subtle Frosted Obsidian Callout */}
                   {node.type === 'note' && (
-                    <div style={{ ...frameStyle, borderLeftWidth: '3px', borderLeftColor: pal.pulse }} className="w-full h-full rounded-xl bg-[#141418]/92 px-3.5 py-2.5 flex flex-col gap-1 overflow-hidden">
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-100">
-                        <FlowIcon name={node.icon || 'file-text'} size={13} />
-                        {isInlineEditing ? renderInlineInputs(false) : <span className="truncate">{node.title}</span>}
+                    <div
+                      style={frameStyle}
+                      className={`w-full h-full rounded-[12px] px-3.5 py-2.5 flex flex-col gap-1 overflow-hidden transition-all duration-300 ${
+                        isFocus ? 'bg-[#15151a]/95' : 'bg-[#101014]/88'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-200 min-w-0">
+                          <FlowIcon name={node.icon || 'file-text'} size={12} className="text-zinc-400" />
+                          {isInlineEditing ? renderInlineInputs(false) : <span className="truncate">{node.title}</span>}
+                        </div>
+                        <span className="text-[9.5px] uppercase tracking-widest text-zinc-500 shrink-0">NOTE</span>
                       </div>
-                      {!isInlineEditing && node.subtitle && <div className="text-[11px] text-zinc-400 leading-relaxed overflow-hidden">{node.subtitle}</div>}
+                      {!isInlineEditing && node.subtitle && (
+                        <div className="text-[11px] text-zinc-400 leading-relaxed overflow-hidden">{node.subtitle}</div>
+                      )}
                     </div>
                   )}
 
+                  {/* 7. Standard Card Node */}
                   {node.type === 'card' && (
-                    <div style={frameStyle} className={`w-full h-full flex overflow-hidden transition-all duration-300 ${node.variant === 'compact' ? 'rounded-[10px] items-center justify-center px-3.5 bg-[#111114]' : node.variant === 'vertical' ? 'rounded-[13px] flex-col items-center justify-center text-center p-2.5 gap-1.5 bg-[#131316]' : 'rounded-[13px] items-center justify-between px-4 gap-3 bg-[#131316]'} ${isFocus ? 'bg-[#16161b]' : ''}`}>
+                    <div
+                      style={frameStyle}
+                      className={`w-full h-full flex overflow-hidden transition-all duration-300 ${
+                        node.variant === 'compact'
+                          ? 'rounded-[10px] items-center justify-center px-3.5 bg-[#111114]'
+                          : node.variant === 'vertical'
+                            ? 'rounded-[13px] flex-col items-center justify-center text-center p-2.5 gap-1.5 bg-[#131316]'
+                            : 'rounded-[13px] items-center justify-between px-4 gap-3 bg-[#131316]'
+                      } ${isFocus ? 'bg-[#16161b]' : ''}`}
+                    >
                       <div className={`flex items-center min-w-0 flex-1 ${node.variant === 'vertical' ? 'flex-col gap-1.5' : 'gap-3'}`}>
                         <div className="relative shrink-0">
                           <FlowIcon name={node.icon} size={node.variant === 'compact' ? 16 : 22} />
@@ -818,7 +884,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                           title="按住拖拽到其他节点即可连线"
                           onPointerDown={(e) => startPortWire(e, node, port)}
                           onClick={(e) => e.stopPropagation()}
-                          className={`absolute ${posCls} w-3 h-3 rounded-full bg-[#09090b] border-2 border-sky-400 cursor-crosshair z-40 transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/node:opacity-100'} hover:scale-125 hover:bg-sky-400`}
+                          className={`absolute ${posCls} w-2.5 h-2.5 rounded-full bg-[#09090b] border-[1.5px] border-white/80 cursor-crosshair z-40 transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/node:opacity-100'} hover:scale-125 hover:bg-white`}
                         />
                       ))}
                     </>
@@ -828,7 +894,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     <div
                       onPointerDown={(e) => startNodeInteraction(e, node, true)}
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-sm bg-sky-400 border-2 border-[#09090b] cursor-nwse-resize z-40"
+                      className="absolute -right-1.5 -bottom-1.5 w-2.5 h-2.5 rounded-sm bg-white border-2 border-[#09090b] cursor-nwse-resize z-40"
                     />
                   )}
                 </motion.div>

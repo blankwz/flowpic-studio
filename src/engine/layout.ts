@@ -6,10 +6,10 @@ export const STAGE_H = 620;
 
 export function getDefaultNodeSize(node: FlowNode): { w: number; h: number } {
   if (node.type === 'group') return { w: node.w ?? 960, h: node.h ?? 380 };
-  if (node.type === 'decision') return { w: node.w ?? 184, h: node.h ?? 96 };
-  if (node.type === 'database') return { w: node.w ?? 224, h: node.h ?? 84 };
-  if (node.type === 'pill') return { w: node.w ?? 184, h: node.h ?? 44 };
-  if (node.type === 'note') return { w: node.w ?? 240, h: node.h ?? 88 };
+  if (node.type === 'decision') return { w: node.w ?? 232, h: node.h ?? 64 };
+  if (node.type === 'database') return { w: node.w ?? 260, h: node.h ?? 66 };
+  if (node.type === 'pill') return { w: node.w ?? 188, h: node.h ?? 42 };
+  if (node.type === 'note') return { w: node.w ?? 256, h: node.h ?? 84 };
   if (node.type === 'grid-group') {
     const count = node.items?.length ?? 3;
     const cols = node.cols ?? Math.min(count, 4);
