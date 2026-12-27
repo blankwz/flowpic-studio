@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import type { FlowEdge, FlowNode, FlowPicDocument, FlowScene, NodeVisibility, PortSide } from '../schema/flowpic';
-import { applyAutoLayout } from '../engine/layout';
+import { applyAutoLayout, getDefaultNodeSize } from '../engine/layout';
 import { createPersonalAgentStackPreset, createPresetByKey, type PresetKey } from '../data/presets';
 
 const PROJECTS_KEY = 'flowpic_studio_v3_projects';
@@ -80,6 +80,7 @@ export function saveAIConfig(cfg: AIConfig) {
 
 export type AppMode = 'present' | 'edit';
 export type InspectorTab = 'element' | 'scene' | 'meta';
+export type AlignMode = 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom';
 
 const boot = loadInitialProjects();
 const bootDoc = boot.projects.find((p) => p.id === boot.activeId)?.doc ?? boot.projects[0].doc;
@@ -93,6 +94,7 @@ interface FlowState {
   isPlaying: boolean;
   selectedType: 'node' | 'edge' | null;
   selectedId: string | null;
+  selectedNodeIds: string[];
   inspectorTab: InspectorTab;
   connectMode: boolean;
   connectSourceId: string | null;
@@ -111,7 +113,12 @@ interface FlowState {
   reorderNode: (id: string, position: 'front' | 'back') => void;
   updateNode: (id: string, patch: Partial<FlowNode>) => void;
   moveOrResizeNode: (id: string, rect: { x?: number; y?: number; w?: number; h?: number }) => void;
+  moveNodesBatch: (moves: Record<string, { x: number; y: number }>) => void;
+  alignSelectedNodes: (mode: AlignMode) => void;
+  distributeSelectedNodes: (axis: 'h' | 'v') => void;
   deleteNode: (id: string) => void;
+  deleteSelectedNodes: () => void;
+  setBatchSceneState: (vis: NodeVisibility) => void;
   addEdge: (from: string, to: string, fromPort?: PortSide, toPort?: PortSide) => void;
   updateEdge: (id: string, patch: Partial<FlowEdge>) => void;
   reverseEdge: (id: string) => void;
@@ -134,6 +141,8 @@ interface FlowState {
   togglePlay: () => void;
   setPlaying: (v: boolean) => void;
   select: (type: 'node' | 'edge' | null, id: string | null) => void;
+  toggleSelectNode: (id: string) => void;
+  setSelectedNodeIds: (ids: string[]) => void;
   setInspectorTab: (tab: InspectorTab) => void;
   toggleConnectMode: () => void;
   startConnectFrom: (nodeId: string) => void;
@@ -160,6 +169,7 @@ export const useFlowStore = create<FlowState>()(
       isPlaying: true,
       selectedType: null,
       selectedId: null,
+      selectedNodeIds: [],
       inspectorTab: 'element',
       connectMode: false,
       connectSourceId: null,
@@ -177,6 +187,7 @@ export const useFlowStore = create<FlowState>()(
           sceneIdx: 0,
           selectedType: null,
           selectedId: null,
+          selectedNodeIds: [],
           mode: presetKey === 'blank' ? 'edit' : 'present',
           isPlaying: presetKey !== 'blank',
         });
@@ -187,7 +198,7 @@ export const useFlowStore = create<FlowState>()(
         const target = get().projects.find((p) => p.id === projectId);
         if (!target) return;
         persistProjects(get().projects, projectId);
-        set({ activeProjectId: projectId, doc: target.doc, sceneIdx: 0, selectedType: null, selectedId: null });
+        set({ activeProjectId: projectId, doc: target.doc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [] });
         get().notify(`已切换到：${target.doc.title}`);
       },
 
@@ -199,7 +210,7 @@ export const useFlowStore = create<FlowState>()(
         const entry: ProjectEntry = { id: `proj_${Date.now()}`, updatedAt: Date.now(), doc: copyDoc };
         const projects = [entry, ...get().projects];
         persistProjects(projects, entry.id);
-        set({ projects, activeProjectId: entry.id, doc: copyDoc, sceneIdx: 0, selectedType: null, selectedId: null });
+        set({ projects, activeProjectId: entry.id, doc: copyDoc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [] });
         get().notify(`已复制画布：${copyDoc.title}`);
       },
 
@@ -212,7 +223,7 @@ export const useFlowStore = create<FlowState>()(
         const remaining = projects.filter((p) => p.id !== projectId);
         const nextActive = projectId === activeProjectId ? remaining[0] : remaining.find((p) => p.id === activeProjectId) ?? remaining[0];
         persistProjects(remaining, nextActive.id);
-        set({ projects: remaining, activeProjectId: nextActive.id, doc: nextActive.doc, sceneIdx: 0, selectedType: null, selectedId: null });
+        set({ projects: remaining, activeProjectId: nextActive.id, doc: nextActive.doc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [] });
         get().notify('已删除画布项目');
       },
 
@@ -225,6 +236,7 @@ export const useFlowStore = create<FlowState>()(
           sceneIdx: resetScene ? 0 : Math.min(get().sceneIdx, laid.scenes.length - 1),
           selectedId: null,
           selectedType: null,
+          selectedNodeIds: [],
         });
       },
 
@@ -283,7 +295,7 @@ export const useFlowStore = create<FlowState>()(
         }));
         const next = { ...doc, nodes: [...doc.nodes, node], scenes };
         const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, selectedType: 'node', selectedId: id, inspectorTab: 'element' });
+        set({ projects, doc: next, selectedType: 'node', selectedId: id, selectedNodeIds: [id], inspectorTab: 'element' });
         get().notify('已添加素材节点');
       },
 
@@ -305,7 +317,7 @@ export const useFlowStore = create<FlowState>()(
         }));
         const next = { ...doc, nodes: [...doc.nodes, copy], scenes };
         const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, selectedType: 'node', selectedId: newId, inspectorTab: 'element' });
+        set({ projects, doc: next, selectedType: 'node', selectedId: newId, selectedNodeIds: [newId], inspectorTab: 'element' });
         get().notify('已复制节点');
       },
 
@@ -345,6 +357,95 @@ export const useFlowStore = create<FlowState>()(
         }
       },
 
+      moveNodesBatch: (moves) => {
+        const { doc, sceneIdx } = get();
+        const scene = doc.scenes[sceneIdx];
+        const nextNodes = doc.nodes.map((n) => {
+          const mv = moves[n.id];
+          if (!mv || scene?.overrides?.[n.id]) return n;
+          return { ...n, x: mv.x, y: mv.y };
+        });
+        const nextScenes = doc.scenes.map((sc, i) => {
+          if (i !== sceneIdx || !sc.overrides) return sc;
+          const nextOv = { ...sc.overrides };
+          Object.entries(moves).forEach(([id, mv]) => {
+            if (nextOv[id]) nextOv[id] = { ...nextOv[id], x: mv.x, y: mv.y };
+          });
+          return { ...sc, overrides: nextOv };
+        });
+        const next = { ...doc, nodes: nextNodes, scenes: nextScenes };
+        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
+        set({ projects, doc: next });
+      },
+
+      alignSelectedNodes: (alignMode) => {
+        const { doc, selectedNodeIds } = get();
+        const nodes = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
+        if (nodes.length < 2) return;
+        const rects = nodes.map((n) => {
+          const def = getDefaultNodeSize(n);
+          return { id: n.id, x: n.x ?? 0, y: n.y ?? 0, w: n.w ?? def.w, h: n.h ?? def.h };
+        });
+        const minX = Math.min(...rects.map((r) => r.x));
+        const maxX = Math.max(...rects.map((r) => r.x + r.w));
+        const minY = Math.min(...rects.map((r) => r.y));
+        const maxY = Math.max(...rects.map((r) => r.y + r.h));
+        const cx = (minX + maxX) / 2;
+        const cy = (minY + maxY) / 2;
+
+        const moves: Record<string, { x: number; y: number }> = {};
+        rects.forEach((r) => {
+          let x = r.x;
+          let y = r.y;
+          if (alignMode === 'left') x = minX;
+          else if (alignMode === 'right') x = maxX - r.w;
+          else if (alignMode === 'centerX') x = Math.round(cx - r.w / 2);
+          else if (alignMode === 'top') y = minY;
+          else if (alignMode === 'bottom') y = maxY - r.h;
+          else if (alignMode === 'centerY') y = Math.round(cy - r.h / 2);
+          moves[r.id] = { x, y };
+        });
+        get().moveNodesBatch(moves);
+        get().notify('已完成批量对齐');
+      },
+
+      distributeSelectedNodes: (axis) => {
+        const { doc, selectedNodeIds } = get();
+        const nodes = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
+        if (nodes.length < 3) return;
+        const rects = nodes.map((n) => {
+          const def = getDefaultNodeSize(n);
+          return { id: n.id, x: n.x ?? 0, y: n.y ?? 0, w: n.w ?? def.w, h: n.h ?? def.h };
+        });
+
+        const moves: Record<string, { x: number; y: number }> = {};
+        if (axis === 'h') {
+          rects.sort((a, b) => a.x - b.x);
+          const first = rects[0];
+          const last = rects[rects.length - 1];
+          const totalNodeW = rects.reduce((acc, r) => acc + r.w, 0);
+          const gap = (last.x + last.w - first.x - totalNodeW) / (rects.length - 1);
+          let cursor = first.x;
+          rects.forEach((r) => {
+            moves[r.id] = { x: Math.round(cursor), y: r.y };
+            cursor += r.w + gap;
+          });
+        } else {
+          rects.sort((a, b) => a.y - b.y);
+          const first = rects[0];
+          const last = rects[rects.length - 1];
+          const totalNodeH = rects.reduce((acc, r) => acc + r.h, 0);
+          const gap = (last.y + last.h - first.y - totalNodeH) / (rects.length - 1);
+          let cursor = first.y;
+          rects.forEach((r) => {
+            moves[r.id] = { x: r.x, y: Math.round(cursor) };
+            cursor += r.h + gap;
+          });
+        }
+        get().moveNodesBatch(moves);
+        get().notify(axis === 'h' ? '已完成水平等距分布' : '已完成垂直等距分布');
+      },
+
       deleteNode: (id) => {
         const doc = get().doc;
         const next = {
@@ -353,8 +454,32 @@ export const useFlowStore = create<FlowState>()(
           edges: doc.edges.filter((e) => e.from !== id && e.to !== id),
         };
         const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
-        set({ projects, doc: next, selectedId: null, selectedType: null });
+        set({ projects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
         get().notify('已删除节点');
+      },
+
+      deleteSelectedNodes: () => {
+        const { doc, selectedNodeIds } = get();
+        if (selectedNodeIds.length === 0) return;
+        const drop = new Set(selectedNodeIds);
+        const next = {
+          ...doc,
+          nodes: doc.nodes.filter((n) => !drop.has(n.id)),
+          edges: doc.edges.filter((e) => !drop.has(e.from) && !drop.has(e.to)),
+        };
+        const projects = syncActiveDoc(get().projects, get().activeProjectId, next);
+        set({ projects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
+        get().notify(`已删除 ${drop.size} 个节点`);
+      },
+
+      setBatchSceneState: (vis) => {
+        const { doc, sceneIdx, selectedNodeIds } = get();
+        const cur = doc.scenes[sceneIdx];
+        if (!cur || selectedNodeIds.length === 0) return;
+        const nextStates = { ...cur.states };
+        selectedNodeIds.forEach((id) => { nextStates[id] = vis; });
+        get().updateCurrentScene({ states: nextStates });
+        get().notify(`已批量更新 ${selectedNodeIds.length} 个节点的分镜状态`);
       },
 
       addEdge: (from, to, fromPort = 'bottom', toPort = 'top') => {
@@ -385,6 +510,7 @@ export const useFlowStore = create<FlowState>()(
           connectSourceId: null,
           selectedType: 'edge',
           selectedId: edge.id,
+          selectedNodeIds: [],
           inspectorTab: 'element',
         });
         get().notify('已创建连线');
@@ -520,7 +646,7 @@ export const useFlowStore = create<FlowState>()(
       loadPreset: (name) => {
         const preset = createPresetByKey(name);
         const projects = syncActiveDoc(get().projects, get().activeProjectId, preset);
-        set({ projects, doc: preset, sceneIdx: 0, selectedId: null, selectedType: null });
+        set({ projects, doc: preset, sceneIdx: 0, selectedId: null, selectedType: null, selectedNodeIds: [] });
         get().notify(`已加载模板：${preset.title}`);
       },
 
@@ -539,6 +665,7 @@ export const useFlowStore = create<FlowState>()(
           isPlaying: mode === 'edit' ? false : get().isPlaying,
           connectMode: false,
           connectSourceId: null,
+          selectedNodeIds: mode === 'present' ? [] : get().selectedNodeIds,
         }),
       togglePlay: () => {
         const { mode, isPlaying } = get();
@@ -546,7 +673,27 @@ export const useFlowStore = create<FlowState>()(
       },
       setPlaying: (v) => set({ isPlaying: v }),
       select: (selectedType, selectedId) =>
-        set({ selectedType, selectedId, inspectorTab: selectedId ? 'element' : get().inspectorTab }),
+        set({
+          selectedType,
+          selectedId,
+          selectedNodeIds: selectedType === 'node' && selectedId ? [selectedId] : [],
+          inspectorTab: selectedId ? 'element' : get().inspectorTab,
+        }),
+      toggleSelectNode: (id) => {
+        const cur = get().selectedNodeIds;
+        const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+        set({
+          selectedNodeIds: next,
+          selectedType: next.length > 0 ? 'node' : null,
+          selectedId: next.length > 0 ? next[next.length - 1] : null,
+        });
+      },
+      setSelectedNodeIds: (ids) =>
+        set({
+          selectedNodeIds: ids,
+          selectedType: ids.length > 0 ? 'node' : null,
+          selectedId: ids.length > 0 ? ids[ids.length - 1] : null,
+        }),
       setInspectorTab: (inspectorTab) => set({ inspectorTab }),
       toggleConnectMode: () => set({ connectMode: !get().connectMode, connectSourceId: null }),
       startConnectFrom: (nodeId) => {

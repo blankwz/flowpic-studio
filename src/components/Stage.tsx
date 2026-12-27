@@ -7,6 +7,7 @@ import { useFlowStore } from '../store/useFlowStore';
 import type { BorderStyle, EffectiveNode, FlowEdge, NodeAccent, NodeStatus, PortSide } from '../schema/flowpic';
 import { FlowIcon } from './BrandIcons';
 import { ContextMenu, type ContextMenuTarget } from './ContextMenu';
+import { BatchToolbar } from './BatchToolbar';
 
 const MORPH_TRANSITION = {
   duration: 0.65,
@@ -44,12 +45,7 @@ function getFrameInlineStyle(accent: NodeAccent, borderStyle: BorderStyle, isFoc
     boxShadow = `0 0 0 1px ${pal.glow}, 0 8px 32px rgba(0,0,0,0.58)`;
   }
 
-  return {
-    borderColor: color,
-    borderStyle: cssBorderStyle,
-    borderWidth,
-    boxShadow,
-  };
+  return { borderColor: color, borderStyle: cssBorderStyle, borderWidth, boxShadow };
 }
 
 interface StageProps {
@@ -69,6 +65,13 @@ interface SnapGuides {
   y: number | null;
 }
 
+interface MarqueeBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
 export const Stage: React.FC<StageProps> = ({ stageRef }) => {
   const {
     doc,
@@ -76,25 +79,31 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     mode,
     selectedType,
     selectedId,
+    selectedNodeIds,
     connectMode,
     connectSourceId,
     select,
+    toggleSelectNode,
+    setSelectedNodeIds,
     updateNode,
     moveOrResizeNode,
+    moveNodesBatch,
     addEdge,
     handleConnectClick,
   } = useFlowStore();
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const justFinishedMarqueeRef = useRef(false);
   const [stageScale, setStageScale] = useState(1);
   const [editZoom, setEditZoom] = useState(1);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [inlineTitle, setInlineTitle] = useState('');
   const [inlineSub, setInlineSub] = useState('');
   const [wireDraft, setWireDraft] = useState<WireDraft | null>(null);
   const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null });
+  const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
@@ -191,6 +200,53 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     };
   };
 
+  // Marquee box-selection on empty canvas drag in Edit mode
+  const startMarquee = (e: React.PointerEvent) => {
+    if (mode !== 'edit' || e.button !== 0 || connectMode) return;
+    setContextMenu(null);
+    const startPt = clientToStage(e.clientX, e.clientY);
+    let active = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const curPt = clientToStage(ev.clientX, ev.clientY);
+      if (!active && Math.hypot(curPt.x - startPt.x, curPt.y - startPt.y) < 6) return;
+      active = true;
+      setMarquee({ x1: startPt.x, y1: startPt.y, x2: curPt.x, y2: curPt.y });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (active) {
+        const endPt = clientToStage(ev.clientX, ev.clientY);
+        const minX = Math.min(startPt.x, endPt.x);
+        const maxX = Math.max(startPt.x, endPt.x);
+        const minY = Math.min(startPt.y, endPt.y);
+        const maxY = Math.max(startPt.y, endPt.y);
+        const hitIds = effectiveNodes
+          .filter(
+            (n) =>
+              n.vis !== 'hidden' &&
+              n.type !== 'group' &&
+              n.x + n.w >= minX &&
+              n.x <= maxX &&
+              n.y + n.h >= minY &&
+              n.y <= maxY
+          )
+          .map((n) => n.id);
+        setSelectedNodeIds(hitIds);
+        justFinishedMarqueeRef.current = true;
+        setTimeout(() => { justFinishedMarqueeRef.current = false; }, 50);
+      }
+      setMarquee(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   const startPortWire = (e: React.PointerEvent, node: EffectiveNode, port: PortSide) => {
     if (mode !== 'edit' || e.button !== 0) return;
     e.stopPropagation();
@@ -228,9 +284,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
     const onUp = (ev: PointerEvent) => {
       const curPt = clientToStage(ev.clientX, ev.clientY);
       const target = findTargetNode(curPt);
-      if (target) {
-        addEdge(node.id, target.id, port, pickNearestPort(target, curPt));
-      }
+      if (target) addEdge(node.id, target.id, port, pickNearestPort(target, curPt));
       setWireDraft(null);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -252,17 +306,30 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
       return;
     }
 
-    select('node', node.id);
+    // Shift+Click toggles multi-selection
+    if (e.shiftKey && !isResize) {
+      toggleSelectNode(node.id);
+      return;
+    }
 
+    // Determine whether we are dragging a multi-selection batch or a single node
+    const isPartOfBatch = !isResize && selectedNodeIds.length > 1 && selectedNodeIds.includes(node.id);
+    if (!isPartOfBatch) {
+      select('node', node.id);
+    }
+
+    const activeIds = isPartOfBatch ? selectedNodeIds : [node.id];
     const startX = e.clientX;
     const startY = e.clientY;
-    const origX = node.x;
-    const origY = node.y;
-    const origW = node.w;
-    const origH = node.h;
-    let moved = false;
+    const origRects = new Map<string, { x: number; y: number; w: number; h: number }>();
+    activeIds.forEach((id) => {
+      const n = effMap.get(id);
+      if (n) origRects.set(id, { x: n.x, y: n.y, w: n.w, h: n.h });
+    });
 
-    const others = effectiveNodes.filter((n) => n.id !== node.id && n.vis !== 'hidden' && n.type !== 'group');
+    let moved = false;
+    const activeSet = new Set(activeIds);
+    const others = effectiveNodes.filter((n) => !activeSet.has(n.id) && n.vis !== 'hidden' && n.type !== 'group');
 
     const onMove = (ev: PointerEvent) => {
       const rawDx = ev.clientX - startX;
@@ -270,36 +337,49 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
       if (!moved && Math.hypot(rawDx, rawDy) < 3) return;
       if (!moved) {
         moved = true;
-        setDraggingId(node.id);
+        setDraggingIds(new Set(activeIds));
       }
       const dx = rawDx / effectiveScale;
       const dy = rawDy / effectiveScale;
 
       if (isResize) {
+        const orig = origRects.get(node.id);
+        if (!orig) return;
         moveOrResizeNode(node.id, {
-          w: Math.max(96, Math.round((origW + dx) / 8) * 8),
-          h: Math.max(40, Math.round((origH + dy) / 8) * 8),
+          w: Math.max(96, Math.round((orig.w + dx) / 8) * 8),
+          h: Math.max(40, Math.round((orig.h + dy) / 8) * 8),
         });
+      } else if (activeIds.length > 1) {
+        const snapDx = Math.round(dx / 8) * 8;
+        const snapDy = Math.round(dy / 8) * 8;
+        const moves: Record<string, { x: number; y: number }> = {};
+        activeIds.forEach((id) => {
+          const orig = origRects.get(id);
+          if (orig) moves[id] = { x: orig.x + snapDx, y: orig.y + snapDy };
+        });
+        moveNodesBatch(moves);
       } else {
-        let nx = Math.round((origX + dx) / 8) * 8;
-        let ny = Math.round((origY + dy) / 8) * 8;
+        const orig = origRects.get(node.id);
+        if (!orig) return;
+        let nx = Math.round((orig.x + dx) / 8) * 8;
+        let ny = Math.round((orig.y + dy) / 8) * 8;
         let snapX: number | null = null;
         let snapY: number | null = null;
-        const myCx = nx + origW / 2;
-        const myCy = ny + origH / 2;
+        const myCx = nx + orig.w / 2;
+        const myCy = ny + orig.h / 2;
 
         for (const o of others) {
           const oCx = o.x + o.w / 2;
           const oCy = o.y + o.h / 2;
           if (Math.abs(myCx - oCx) <= 7) {
-            nx = Math.round(oCx - origW / 2);
+            nx = Math.round(oCx - orig.w / 2);
             snapX = oCx;
           } else if (Math.abs(nx - o.x) <= 7) {
             nx = o.x;
             snapX = o.x;
           }
           if (Math.abs(myCy - oCy) <= 7) {
-            ny = Math.round(oCy - origH / 2);
+            ny = Math.round(oCy - orig.h / 2);
             snapY = oCy;
           } else if (Math.abs(ny - o.y) <= 7) {
             ny = o.y;
@@ -314,7 +394,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
 
     const onUp = () => {
       if (moved) {
-        setDraggingId(null);
+        setDraggingIds(new Set());
         setGuides({ x: null, y: null });
       }
       window.removeEventListener('pointermove', onMove);
@@ -367,6 +447,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
   return (
     <section
       ref={viewportRef}
+      onPointerDown={startMarquee}
       onWheel={(e) => {
         if (mode === 'edit' && (e.ctrlKey || e.metaKey)) {
           e.preventDefault();
@@ -375,6 +456,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
         }
       }}
       onClick={() => {
+        if (justFinishedMarqueeRef.current) return;
         setContextMenu(null);
         if (editingNodeId) commitInlineEdit();
         if (mode === 'edit') select(null, null);
@@ -392,6 +474,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
       }}
       className="relative flex-1 overflow-hidden flex items-center justify-center select-none"
     >
+      <BatchToolbar />
+
       {connectMode && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-4 py-1.5 text-xs text-emerald-300 backdrop-blur-md">
           连线模式：点击起点节点，再点击终点节点完成连线（Esc 退出）
@@ -412,7 +496,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
           animate={{ x: camera.tx, y: camera.ty, scale: camera.scale }}
           transition={MORPH_TRANSITION}
         >
-          {/* SVG Edges Layer */}
+          {/* SVG Edges + Snap Guides + Marquee Box + Live Wire */}
           <svg
             ref={svgRef}
             viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
@@ -427,7 +511,6 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                 </feMerge>
               </filter>
 
-              {/* Color-matched Arrow & Diamond Markers */}
               {(Object.keys(ACCENT_HEX) as NodeAccent[]).map((colorKey) => {
                 const fill = ACCENT_HEX[colorKey].pulse;
                 return (
@@ -463,7 +546,6 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                 stStyle === 'dashed' ? '6 4' : stStyle === 'dotted' ? '2 4' : stStyle === 'animated-dash' ? '6 6' : undefined;
               const markerStart = edge.markerStart ?? 'dot';
               const markerEnd = edge.markerEnd ?? 'dot';
-
               const estW = edge.label ? Math.max(54, edge.label.length * 7.2 + 16) : 0;
 
               return (
@@ -531,15 +613,29 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                 <circle cx={wireDraft.curPt.x} cy={wireDraft.curPt.y} r={4} fill="#38bdf8" />
               </g>
             )}
+
+            {marquee && (
+              <rect
+                x={Math.min(marquee.x1, marquee.x2)}
+                y={Math.min(marquee.y1, marquee.y2)}
+                width={Math.abs(marquee.x2 - marquee.x1)}
+                height={Math.abs(marquee.y2 - marquee.y1)}
+                fill="rgba(56,189,248,0.12)"
+                stroke="rgba(56,189,248,0.85)"
+                strokeWidth={1.2}
+                strokeDasharray="4 3"
+                rx={4}
+              />
+            )}
           </svg>
 
           {/* Nodes Layer */}
           <div className="absolute inset-0 z-20 pointer-events-none">
             {effectiveNodes.map((node) => {
-              const isSelected = selectedType === 'node' && selectedId === node.id;
+              const isSelected = selectedNodeIds.includes(node.id) || (selectedType === 'node' && selectedId === node.id);
               const isSource = connectMode && connectSourceId === node.id;
               const isWireHover = wireDraft?.hoverTargetId === node.id;
-              const isDragging = draggingId === node.id;
+              const isDragging = draggingIds.has(node.id);
               const isInlineEditing = editingNodeId === node.id;
               const isFocus = node.vis === 'focus';
               const opacity =
@@ -595,66 +691,32 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     baseRing,
                   ].join(' ')}
                 >
-                  {/* 1. Group Container */}
                   {node.type === 'group' && (
-                    <div
-                      style={frameStyle}
-                      className={`w-full h-full rounded-2xl transition-colors duration-300 ${
-                        isFocus ? 'bg-white/[0.024]' : 'bg-white/[0.01]'
-                      }`}
-                    >
-                      <div
-                        className={`absolute -top-3 left-5 inline-flex items-center gap-1.5 rounded bg-[#09090b] px-2 py-0.5 text-[11.5px] whitespace-nowrap ${
-                          isFocus ? 'text-zinc-200' : 'text-zinc-400'
-                        }`}
-                      >
+                    <div style={frameStyle} className={`w-full h-full rounded-2xl transition-colors duration-300 ${isFocus ? 'bg-white/[0.024]' : 'bg-white/[0.01]'}`}>
+                      <div className={`absolute -top-3 left-5 inline-flex items-center gap-1.5 rounded bg-[#09090b] px-2 py-0.5 text-[11.5px] whitespace-nowrap ${isFocus ? 'text-zinc-200' : 'text-zinc-400'}`}>
                         <FlowIcon name={node.icon} size={12} />
                         {isInlineEditing ? renderInlineInputs(true) : <span>{node.title}</span>}
                       </div>
                     </div>
                   )}
 
-                  {/* 2. Grid Container */}
                   {node.type === 'grid-group' && (
-                    <div
-                      style={frameStyle}
-                      className={`w-full h-full rounded-[14px] flex flex-col overflow-hidden transition-all duration-300 ${
-                        node.variant === 'compact' ? 'justify-center px-4' : 'p-2.5 gap-2.5'
-                      } ${isFocus ? 'bg-[#121216]/95' : 'bg-[#101014]/88'}`}
-                    >
+                    <div style={frameStyle} className={`w-full h-full rounded-[14px] flex flex-col overflow-hidden transition-all duration-300 ${node.variant === 'compact' ? 'justify-center px-4' : 'p-2.5 gap-2.5'} ${isFocus ? 'bg-[#121216]/95' : 'bg-[#101014]/88'}`}>
                       <div className="flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-zinc-200 shrink-0">
                         <FlowIcon name={node.icon} size={13} />
                         {isInlineEditing ? renderInlineInputs(true) : <span>{node.title}</span>}
-                        <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10.5px] text-zinc-400 tabular-nums">
-                          {node.items?.length ?? 0}
-                        </span>
+                        <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10.5px] text-zinc-400 tabular-nums">{node.items?.length ?? 0}</span>
                       </div>
-
                       {node.variant !== 'compact' && (
                         <div className="grid gap-2 flex-1 min-h-0" style={{ gridTemplateColumns: `repeat(${node.cols ?? 3}, minmax(0, 1fr))` }}>
                           {(node.items ?? []).map((it, i) => {
                             const spacious = (node.cols ?? 3) <= 4;
                             return (
-                              <motion.div
-                                layout
-                                key={`${it.title}-${i}`}
-                                transition={MORPH_TRANSITION}
-                                className={`rounded-[10px] border border-white/8 bg-white/[0.03] flex min-w-0 ${
-                                  spacious
-                                    ? 'flex-row items-center justify-start gap-2.5 px-3.5 py-2 text-left'
-                                    : 'flex-col items-center justify-center gap-1 px-1.5 py-2 text-center'
-                                }`}
-                              >
+                              <motion.div layout key={`${it.title}-${i}`} transition={MORPH_TRANSITION} className={`rounded-[10px] border border-white/8 bg-white/[0.03] flex min-w-0 ${spacious ? 'flex-row items-center justify-start gap-2.5 px-3.5 py-2 text-left' : 'flex-col items-center justify-center gap-1 px-1.5 py-2 text-center'}`}>
                                 <FlowIcon name={it.icon} size={spacious ? 22 : 20} />
                                 <div className="min-w-0 flex flex-col">
-                                  <div className={`font-semibold text-zinc-100 truncate ${spacious ? 'text-[12.5px]' : 'text-[11px]'}`}>
-                                    {it.title}
-                                  </div>
-                                  {it.sub && (
-                                    <div className={`text-zinc-400 truncate ${spacious ? 'text-[10.5px]' : 'text-[9.5px]'}`}>
-                                      {it.sub}
-                                    </div>
-                                  )}
+                                  <div className={`font-semibold text-zinc-100 truncate ${spacious ? 'text-[12.5px]' : 'text-[11px]'}`}>{it.title}</div>
+                                  {it.sub && <div className={`text-zinc-400 truncate ${spacious ? 'text-[10.5px]' : 'text-[9.5px]'}`}>{it.sub}</div>}
                                 </div>
                               </motion.div>
                             );
@@ -664,66 +726,31 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </div>
                   )}
 
-                  {/* 3. Decision Diamond Node */}
                   {node.type === 'decision' && (
                     <div className="relative w-full h-full flex items-center justify-center">
                       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible">
-                        <polygon
-                          points="50,2 98,50 50,98 2,50"
-                          fill={isFocus ? '#18181f' : '#131317'}
-                          stroke={isFocus ? pal.focus : pal.border}
-                          strokeWidth={node.borderStyle === 'double' ? 2.6 : 1.5}
-                          strokeDasharray={node.borderStyle === 'dashed' ? '4 3' : node.borderStyle === 'dotted' ? '1.5 2.5' : undefined}
-                          vectorEffect="non-scaling-stroke"
-                        />
+                        <polygon points="50,2 98,50 50,98 2,50" fill={isFocus ? '#18181f' : '#131317'} stroke={isFocus ? pal.focus : pal.border} strokeWidth={node.borderStyle === 'double' ? 2.6 : 1.5} strokeDasharray={node.borderStyle === 'dashed' ? '4 3' : node.borderStyle === 'dotted' ? '1.5 2.5' : undefined} vectorEffect="non-scaling-stroke" />
                       </svg>
                       <div className="relative z-10 px-6 text-center flex flex-col items-center justify-center gap-0.5 max-w-full">
-                        {isInlineEditing ? (
-                          renderInlineInputs(false)
-                        ) : (
+                        {isInlineEditing ? renderInlineInputs(false) : (
                           <>
-                            <div className="text-[12.5px] font-semibold text-zinc-100 leading-tight truncate max-w-full">
-                              {node.title}
-                            </div>
-                            {node.subtitle && (
-                              <div className="text-[10px] text-zinc-400 leading-tight truncate max-w-full">
-                                {node.subtitle}
-                              </div>
-                            )}
+                            <div className="text-[12.5px] font-semibold text-zinc-100 leading-tight truncate max-w-full">{node.title}</div>
+                            {node.subtitle && <div className="text-[10px] text-zinc-400 leading-tight truncate max-w-full">{node.subtitle}</div>}
                           </>
                         )}
                       </div>
                     </div>
                   )}
 
-                  {/* 4. Database Cylinder Node */}
                   {node.type === 'database' && (
                     <div className="relative w-full h-full flex flex-col justify-center">
                       <svg viewBox="0 0 200 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full overflow-visible">
-                        <path
-                          d="M 4 18 L 4 82 C 4 92 48 98 100 98 C 152 98 196 92 196 82 L 196 18 Z"
-                          fill={isFocus ? '#17171d' : '#131317'}
-                          stroke={isFocus ? pal.focus : pal.border}
-                          strokeWidth="1.5"
-                          strokeDasharray={node.borderStyle === 'dashed' ? '5 4' : node.borderStyle === 'dotted' ? '2 3' : undefined}
-                          vectorEffect="non-scaling-stroke"
-                        />
-                        <ellipse
-                          cx="100"
-                          cy="18"
-                          rx="96"
-                          ry="13"
-                          fill={isFocus ? '#1f1f27' : '#18181e'}
-                          stroke={isFocus ? pal.focus : pal.border}
-                          strokeWidth="1.5"
-                          vectorEffect="non-scaling-stroke"
-                        />
+                        <path d="M 4 18 L 4 82 C 4 92 48 98 100 98 C 152 98 196 92 196 82 L 196 18 Z" fill={isFocus ? '#17171d' : '#131317'} stroke={isFocus ? pal.focus : pal.border} strokeWidth="1.5" strokeDasharray={node.borderStyle === 'dashed' ? '5 4' : node.borderStyle === 'dotted' ? '2 3' : undefined} vectorEffect="non-scaling-stroke" />
+                        <ellipse cx="100" cy="18" rx="96" ry="13" fill={isFocus ? '#1f1f27' : '#18181e'} stroke={isFocus ? pal.focus : pal.border} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
                       </svg>
                       <div className="relative z-10 pt-4 px-4 flex items-center gap-2.5 min-w-0">
                         <FlowIcon name={node.icon || 'database'} size={18} />
-                        {isInlineEditing ? (
-                          renderInlineInputs(false)
-                        ) : (
+                        {isInlineEditing ? renderInlineInputs(false) : (
                           <div className="min-w-0 flex-1">
                             <div className="text-[13px] font-semibold text-zinc-100 truncate">{node.title}</div>
                             {node.subtitle && <div className="text-[10.5px] text-zinc-400 truncate">{node.subtitle}</div>}
@@ -734,81 +761,38 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                     </div>
                   )}
 
-                  {/* 5. Pill Start/End/Trigger Node */}
                   {node.type === 'pill' && (
-                    <div
-                      style={frameStyle}
-                      className={`w-full h-full rounded-full px-4 flex items-center justify-center gap-2 transition-all duration-300 ${
-                        isFocus ? 'bg-[#17171d]' : 'bg-[#121216]'
-                      }`}
-                    >
+                    <div style={frameStyle} className={`w-full h-full rounded-full px-4 flex items-center justify-center gap-2 transition-all duration-300 ${isFocus ? 'bg-[#17171d]' : 'bg-[#121216]'}`}>
                       <FlowIcon name={node.icon || 'zap'} size={15} />
-                      {isInlineEditing ? (
-                        renderInlineInputs(true)
-                      ) : (
-                        <span className="text-[12.5px] font-semibold text-zinc-100 truncate">{node.title}</span>
-                      )}
+                      {isInlineEditing ? renderInlineInputs(true) : <span className="text-[12.5px] font-semibold text-zinc-100 truncate">{node.title}</span>}
                       {node.status !== 'none' && <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT_CLS[node.status]}`} />}
                     </div>
                   )}
 
-                  {/* 6. Annotation Note Card */}
                   {node.type === 'note' && (
-                    <div
-                      style={{
-                        ...frameStyle,
-                        borderLeftWidth: '3px',
-                        borderLeftColor: pal.pulse,
-                      }}
-                      className="w-full h-full rounded-xl bg-[#141418]/92 px-3.5 py-2.5 flex flex-col gap-1 overflow-hidden"
-                    >
+                    <div style={{ ...frameStyle, borderLeftWidth: '3px', borderLeftColor: pal.pulse }} className="w-full h-full rounded-xl bg-[#141418]/92 px-3.5 py-2.5 flex flex-col gap-1 overflow-hidden">
                       <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-zinc-100">
                         <FlowIcon name={node.icon || 'file-text'} size={13} />
                         {isInlineEditing ? renderInlineInputs(false) : <span className="truncate">{node.title}</span>}
                       </div>
-                      {!isInlineEditing && node.subtitle && (
-                        <div className="text-[11px] text-zinc-400 leading-relaxed overflow-hidden">
-                          {node.subtitle}
-                        </div>
-                      )}
+                      {!isInlineEditing && node.subtitle && <div className="text-[11px] text-zinc-400 leading-relaxed overflow-hidden">{node.subtitle}</div>}
                     </div>
                   )}
 
-                  {/* 7. Standard Card Node */}
                   {node.type === 'card' && (
-                    <div
-                      style={frameStyle}
-                      className={`w-full h-full flex overflow-hidden transition-all duration-300 ${
-                        node.variant === 'compact'
-                          ? 'rounded-[10px] items-center justify-center px-3.5 bg-[#111114]'
-                          : node.variant === 'vertical'
-                            ? 'rounded-[13px] flex-col items-center justify-center text-center p-2.5 gap-1.5 bg-[#131316]'
-                            : 'rounded-[13px] items-center justify-between px-4 gap-3 bg-[#131316]'
-                      } ${isFocus ? 'bg-[#16161b]' : ''}`}
-                    >
+                    <div style={frameStyle} className={`w-full h-full flex overflow-hidden transition-all duration-300 ${node.variant === 'compact' ? 'rounded-[10px] items-center justify-center px-3.5 bg-[#111114]' : node.variant === 'vertical' ? 'rounded-[13px] flex-col items-center justify-center text-center p-2.5 gap-1.5 bg-[#131316]' : 'rounded-[13px] items-center justify-between px-4 gap-3 bg-[#131316]'} ${isFocus ? 'bg-[#16161b]' : ''}`}>
                       <div className={`flex items-center min-w-0 flex-1 ${node.variant === 'vertical' ? 'flex-col gap-1.5' : 'gap-3'}`}>
                         <div className="relative shrink-0">
                           <FlowIcon name={node.icon} size={node.variant === 'compact' ? 16 : 22} />
-                          {node.status !== 'none' && (
-                            <span className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[#131316] ${STATUS_DOT_CLS[node.status]}`} />
-                          )}
+                          {node.status !== 'none' && <span className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[#131316] ${STATUS_DOT_CLS[node.status]}`} />}
                         </div>
-                        {isInlineEditing ? (
-                          renderInlineInputs(false)
-                        ) : (
+                        {isInlineEditing ? renderInlineInputs(false) : (
                           <div className="flex flex-col min-w-0">
-                            <div className={`font-semibold text-zinc-100 truncate leading-tight ${node.variant === 'compact' ? 'text-[12.5px] font-medium' : 'text-[13.5px]'}`}>
-                              {node.title}
-                            </div>
-                            {node.subtitle && node.variant !== 'compact' && (
-                              <div className="text-[11px] text-zinc-400 truncate mt-0.5 leading-tight">
-                                {node.subtitle}
-                              </div>
-                            )}
+                            <div className={`font-semibold text-zinc-100 truncate leading-tight ${node.variant === 'compact' ? 'text-[12.5px] font-medium' : 'text-[13.5px]'}`}>{node.title}</div>
+                            {node.subtitle && node.variant !== 'compact' && <div className="text-[11px] text-zinc-400 truncate mt-0.5 leading-tight">{node.subtitle}</div>}
                           </div>
                         )}
                       </div>
-
                       {!isInlineEditing && node.variant === 'default' && node.badge && (
                         <div className="inline-flex items-center gap-1.5 rounded-md border border-white/8 bg-white/[0.045] px-2 py-0.5 text-[11px] text-zinc-400 shrink-0 whitespace-nowrap">
                           {node.badgeIcon && <FlowIcon name={node.badgeIcon} size={12} />}
@@ -816,14 +800,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                         </div>
                       )}
                       {!isInlineEditing && node.variant === 'default' && !node.badge && node.badgeIcon && (
-                        <div className="text-zinc-500 shrink-0">
-                          <FlowIcon name={node.badgeIcon} size={15} />
-                        </div>
+                        <div className="text-zinc-500 shrink-0"><FlowIcon name={node.badgeIcon} size={15} /></div>
                       )}
                     </div>
                   )}
 
-                  {/* Interactive 4-Side Port Handles */}
                   {mode === 'edit' && !isInlineEditing && node.type !== 'group' && (
                     <>
                       {([
@@ -837,16 +818,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
                           title="按住拖拽到其他节点即可连线"
                           onPointerDown={(e) => startPortWire(e, node, port)}
                           onClick={(e) => e.stopPropagation()}
-                          className={`absolute ${posCls} w-3 h-3 rounded-full bg-[#09090b] border-2 border-sky-400 cursor-crosshair z-40 transition-opacity ${
-                            isSelected ? 'opacity-100' : 'opacity-0 group-hover/node:opacity-100'
-                          } hover:scale-125 hover:bg-sky-400`}
+                          className={`absolute ${posCls} w-3 h-3 rounded-full bg-[#09090b] border-2 border-sky-400 cursor-crosshair z-40 transition-opacity ${isSelected ? 'opacity-100' : 'opacity-0 group-hover/node:opacity-100'} hover:scale-125 hover:bg-sky-400`}
                         />
                       ))}
                     </>
                   )}
 
-                  {/* Resize handle */}
-                  {mode === 'edit' && isSelected && !isInlineEditing && (
+                  {mode === 'edit' && isSelected && selectedNodeIds.length <= 1 && !isInlineEditing && (
                     <div
                       onPointerDown={(e) => startNodeInteraction(e, node, true)}
                       onClick={(e) => e.stopPropagation()}
@@ -861,20 +839,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef }) => {
       </div>
 
       {mode === 'edit' && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="absolute right-4 bottom-4 z-30 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#121216]/90 px-1.5 py-1 backdrop-blur-md text-[11px] text-zinc-300"
-        >
-          <button type="button" title="缩小" onClick={() => setEditZoom((z) => Math.max(0.55, Number((z - 0.1).toFixed(2))))} className="p-1 rounded hover:bg-white/10 cursor-pointer">
-            <Minus size={12} />
-          </button>
+        <div onClick={(e) => e.stopPropagation()} className="absolute right-4 bottom-4 z-30 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#121216]/90 px-1.5 py-1 backdrop-blur-md text-[11px] text-zinc-300">
+          <button type="button" title="缩小" onClick={() => setEditZoom((z) => Math.max(0.55, Number((z - 0.1).toFixed(2))))} className="p-1 rounded hover:bg-white/10 cursor-pointer"><Minus size={12} /></button>
           <span className="w-10 text-center tabular-nums">{Math.round(editZoom * 100)}%</span>
-          <button type="button" title="放大" onClick={() => setEditZoom((z) => Math.min(1.75, Number((z + 0.1).toFixed(2))))} className="p-1 rounded hover:bg-white/10 cursor-pointer">
-            <Plus size={12} />
-          </button>
-          <button type="button" title="重置缩放" onClick={() => setEditZoom(1)} className="p-1 rounded hover:bg-white/10 cursor-pointer">
-            <Maximize2 size={12} />
-          </button>
+          <button type="button" title="放大" onClick={() => setEditZoom((z) => Math.min(1.75, Number((z + 0.1).toFixed(2))))} className="p-1 rounded hover:bg-white/10 cursor-pointer"><Plus size={12} /></button>
+          <button type="button" title="重置缩放" onClick={() => setEditZoom(1)} className="p-1 rounded hover:bg-white/10 cursor-pointer"><Maximize2 size={12} /></button>
         </div>
       )}
 

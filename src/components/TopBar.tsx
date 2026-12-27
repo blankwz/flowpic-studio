@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Download, FolderOpen, Pause, Play, Redo2, Sparkles, Undo2, Wand2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Circle, Download, FolderOpen, Pause, Play, Redo2, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
-import { exportJSON, exportStagePNG, exportStandaloneHTML } from '../engine/exporter';
+import { exportJSON, exportStagePNG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
 
 interface TopBarProps {
@@ -11,8 +11,10 @@ interface TopBarProps {
 }
 
 export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageRef }) => {
-  const { projects, doc, sceneIdx, mode, isPlaying, setMode, togglePlay, runAutoLayout, notify } = useFlowStore();
+  const { projects, doc, sceneIdx, mode, isPlaying, setMode, setSceneIdx, setPlaying, togglePlay, runAutoLayout, notify } = useFlowStore();
   const [exportOpen, setExportOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const recorderRef = useRef<{ stop: () => void } | null>(null);
 
   const handleUndo = () => {
     useFlowStore.temporal.getState().undo();
@@ -33,6 +35,31 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
       notify('已导出高清 PNG 截图');
     } catch {
       notify('PNG 导出失败，请重试');
+    }
+  };
+
+  const handleRecordVideo = async () => {
+    setExportOpen(false);
+    if (recording) {
+      recorderRef.current?.stop();
+      return;
+    }
+    try {
+      setMode('present');
+      setSceneIdx(0);
+      const ctrl = await startPresentationRecording(doc.title, () => {
+        setRecording(false);
+        recorderRef.current = null;
+        notify('演示视频已保存为 .webm');
+      });
+      if (ctrl) {
+        recorderRef.current = ctrl;
+        setRecording(true);
+        setPlaying(true);
+        notify('已开始 60fps 录制，点击顶部「停止录制」即可下载');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '已取消录制');
     }
   };
 
@@ -64,6 +91,17 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
+        {recording && (
+          <button
+            type="button"
+            onClick={handleRecordVideo}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/20 px-2.5 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+          >
+            <Square size={11} className="fill-rose-400 text-rose-400" />
+            <span>停止录制并下载</span>
+          </button>
+        )}
+
         <div className="inline-flex rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
           <button
             type="button"
@@ -87,94 +125,46 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
 
         {mode === 'edit' && (
           <>
-            <button
-              type="button"
-              onClick={handleUndo}
-              title="撤销 (Ctrl+Z)"
-              className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
-            >
+            <button type="button" onClick={handleUndo} title="撤销 (Ctrl+Z)" className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer">
               <Undo2 size={14} />
             </button>
-            <button
-              type="button"
-              onClick={handleRedo}
-              title="重做 (Ctrl+Shift+Z)"
-              className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
-            >
+            <button type="button" onClick={handleRedo} title="重做 (Ctrl+Shift+Z)" className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer">
               <Redo2 size={14} />
             </button>
-            <button
-              type="button"
-              onClick={runAutoLayout}
-              title="基于 Dagre 自动层次排版"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-            >
+            <button type="button" onClick={runAutoLayout} title="基于 Dagre 自动层次排版" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
               <Wand2 size={13} />
               <span className="hidden md:inline">智能排版</span>
             </button>
           </>
         )}
 
-        <button
-          type="button"
-          onClick={togglePlay}
-          title="空格键切换自动播放"
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-        >
+        <button type="button" onClick={togglePlay} title="空格键切换自动播放" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
           {isPlaying ? <Pause size={13} /> : <Play size={13} />}
           <span>{isPlaying ? '暂停' : '播放'}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenAI}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white text-[#09090b] text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
-        >
+        <button type="button" onClick={onOpenAI} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white text-[#09090b] text-xs font-semibold hover:bg-zinc-200 cursor-pointer">
           <Sparkles size={13} />
-          <span>AI 出图 / 模板</span>
+          <span>AI / Mermaid</span>
         </button>
 
         <div className="relative">
-          <button
-            type="button"
-            onClick={() => setExportOpen((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-          >
+          <button type="button" onClick={() => setExportOpen((v) => !v)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
             <Download size={13} />
             <span className="hidden sm:inline">导出</span>
           </button>
           {exportOpen && (
-            <div
-              onMouseLeave={() => setExportOpen(false)}
-              className="absolute right-0 mt-1.5 w-44 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setExportOpen(false);
-                  exportStandaloneHTML(doc);
-                  notify('已导出独立可播放 HTML');
-                }}
-                className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-              >
+            <div onMouseLeave={() => setExportOpen(false)} className="absolute right-0 mt-1.5 w-48 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5">
+              <button type="button" onClick={handleRecordVideo} className="text-left px-3 py-1.5 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 cursor-pointer inline-flex items-center gap-2">
+                <Circle size={10} className="fill-rose-400 text-rose-400" /> 录制演示视频 (WebM)
+              </button>
+              <button type="button" onClick={() => { setExportOpen(false); exportStandaloneHTML(doc); notify('已导出独立可播放 HTML'); }} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
                 独立演示 HTML
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setExportOpen(false);
-                  exportJSON(doc);
-                  notify('已导出 .flowpic.json');
-                }}
-                className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-              >
+              <button type="button" onClick={() => { setExportOpen(false); exportJSON(doc); notify('已导出 .flowpic.json'); }} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
                 FlowPic JSON 源码
               </button>
-              <button
-                type="button"
-                onClick={handlePNG}
-                className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-              >
+              <button type="button" onClick={handlePNG} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
                 当前分镜高清 PNG
               </button>
             </div>

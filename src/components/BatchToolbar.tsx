@@ -1,0 +1,116 @@
+import React from 'react';
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
+  Eye,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { useFlowStore } from '../store/useFlowStore';
+
+export const BatchToolbar: React.FC = () => {
+  const {
+    mode,
+    selectedNodeIds,
+    alignSelectedNodes,
+    distributeSelectedNodes,
+    setBatchSceneState,
+    deleteSelectedNodes,
+  } = useFlowStore();
+
+  if (mode !== 'edit' || selectedNodeIds.length < 2) return null;
+
+  const btnCls =
+    'p-1.5 rounded-md text-zinc-300 hover:bg-white/10 hover:text-white transition-colors cursor-pointer disabled:opacity-30';
+
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="absolute top-3.5 left-1/2 -translate-x-1/2 z-35 inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141419]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl"
+    >
+      <span className="text-[11px] font-medium text-sky-300 px-1.5 tabular-nums">
+        已选 {selectedNodeIds.length} 项
+      </span>
+      <div className="h-4 w-px bg-white/10 mx-0.5" />
+
+      <button type="button" title="左对齐" onClick={() => alignSelectedNodes('left')} className={btnCls}>
+        <AlignStartVertical size={14} />
+      </button>
+      <button type="button" title="水平居中对齐" onClick={() => alignSelectedNodes('centerX')} className={btnCls}>
+        <AlignCenterVertical size={14} />
+      </button>
+      <button type="button" title="右对齐" onClick={() => alignSelectedNodes('right')} className={btnCls}>
+        <AlignEndVertical size={14} />
+      </button>
+
+      <div className="h-4 w-px bg-white/10 mx-0.5" />
+
+      <button type="button" title="顶对齐" onClick={() => alignSelectedNodes('top')} className={btnCls}>
+        <AlignStartHorizontal size={14} />
+      </button>
+      <button type="button" title="垂直居中对齐" onClick={() => alignSelectedNodes('centerY')} className={btnCls}>
+        <AlignCenterHorizontal size={14} />
+      </button>
+      <button type="button" title="底对齐" onClick={() => alignSelectedNodes('bottom')} className={btnCls}>
+        <AlignEndHorizontal size={14} />
+      </button>
+
+      <div className="h-4 w-px bg-white/10 mx-0.5" />
+
+      <button
+        type="button"
+        title="水平等距分布（需选中 >= 3 项）"
+        disabled={selectedNodeIds.length < 3}
+        onClick={() => distributeSelectedNodes('h')}
+        className={btnCls}
+      >
+        <AlignHorizontalSpaceAround size={14} />
+      </button>
+      <button
+        type="button"
+        title="垂直等距分布（需选中 >= 3 项）"
+        disabled={selectedNodeIds.length < 3}
+        onClick={() => distributeSelectedNodes('v')}
+        className={btnCls}
+      >
+        <AlignVerticalSpaceAround size={14} />
+      </button>
+
+      <div className="h-4 w-px bg-white/10 mx-0.5" />
+
+      <button
+        type="button"
+        title="批量设为当前分镜高亮"
+        onClick={() => setBatchSceneState('focus')}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+      >
+        <Sparkles size={12} /> 高亮
+      </button>
+      <button
+        type="button"
+        title="批量设为当前分镜常规"
+        onClick={() => setBatchSceneState('context')}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+      >
+        <Eye size={12} /> 常规
+      </button>
+
+      <div className="h-4 w-px bg-white/10 mx-0.5" />
+
+      <button
+        type="button"
+        title="批量删除选中节点"
+        onClick={deleteSelectedNodes}
+        className="p-1.5 rounded-md text-red-300 hover:bg-red-500/20 cursor-pointer"
+      >
+        <Trash2 size={14} />
+      </button>
+    </div>
+  );
+};

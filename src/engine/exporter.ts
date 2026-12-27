@@ -9,7 +9,7 @@ function downloadBlob(blob: Blob, filename: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 function slug(title: string): string {
@@ -33,8 +33,56 @@ export async function exportStagePNG(stageElement: HTMLElement, title: string, s
 }
 
 /**
+ * Records the live 60fps presentation tab to a downloadable WebM video using MediaRecorder.
+ */
+export async function startPresentationRecording(
+  title: string,
+  onStop: () => void
+): Promise<{ stop: () => void } | null> {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    throw new Error('当前浏览器不支持录屏 API，请使用新版 Chrome / Edge。');
+  }
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: { frameRate: 60 },
+    audio: false,
+  });
+
+  const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+    ? 'video/webm;codecs=vp9'
+    : 'video/webm';
+
+  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
+  const chunks: BlobPart[] = [];
+
+  recorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  recorder.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    if (chunks.length > 0) {
+      const blob = new Blob(chunks, { type: mimeType });
+      downloadBlob(blob, `${slug(title)}_demo.webm`);
+    }
+    onStop();
+  };
+
+  // Stop if user clicks browser's native "Stop sharing" button
+  stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+    if (recorder.state !== 'inactive') recorder.stop();
+  });
+
+  recorder.start(250);
+  return {
+    stop: () => {
+      if (recorder.state !== 'inactive') recorder.stop();
+    },
+  };
+}
+
+/**
  * Exports a completely self-contained, zero-dependency HTML presentation file
- * that anyone can double-click to play or screen-record.
+ * supporting all 7 node types, border styles, accent colors, curves, and markers.
  */
 export function exportStandaloneHTML(doc: FlowPicDocument) {
   const safeJson = JSON.stringify(doc).replace(/<\/script>/gi, '<\\/script>');
@@ -53,24 +101,24 @@ export function exportStandaloneHTML(doc: FlowPicDocument) {
   .sub { color: #8b8b96; font-weight: 400; font-size: 12.5px; }
   .btn { border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: #e4e4e7; font-size: 12px; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
   .vp { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .scaler { position: relative; width: 1280px; height: 640px; transform-origin: center center; }
+  .scaler { position: relative; width: 1280px; height: 620px; transform-origin: center center; }
   .cam { position: absolute; inset: 0; transform-origin: 640px 280px; transition: transform 0.68s cubic-bezier(0.22,1,0.36,1); }
-  svg.edges { position: absolute; inset: 0; width: 1280px; height: 640px; overflow: visible; pointer-events: none; z-index: 10; }
+  svg.edges { position: absolute; inset: 0; width: 1280px; height: 620px; overflow: visible; pointer-events: none; z-index: 10; }
   .nodes { position: absolute; inset: 0; z-index: 20; }
   .nd { position: absolute; transition: left .65s cubic-bezier(.22,1,.36,1), top .65s cubic-bezier(.22,1,.36,1), width .65s cubic-bezier(.22,1,.36,1), height .65s cubic-bezier(.22,1,.36,1), opacity .45s ease, border-color .35s ease; }
   .nd.hidden { opacity: 0; pointer-events: none; transform: scale(.96); }
   .nd.dim { opacity: 0.14; }
-  .nd.context { opacity: 0.74; }
+  .nd.context { opacity: 0.78; }
   .nd.focus { opacity: 1; }
-  .card { background: #131316; border: 1px solid rgba(255,255,255,0.1); border-radius: 13px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .card.focus { border-color: rgba(255,255,255,0.88); background: #16161b; box-shadow: 0 8px 32px rgba(0,0,0,0.55); }
+  .box { width: 100%; height: 100%; display: flex; overflow: hidden; }
+  .card { background: #131316; border-radius: 13px; padding: 0 16px; align-items: center; justify-content: space-between; gap: 10px; }
   .card.vertical { flex-direction: column; justify-content: center; text-align: center; padding: 10px; }
   .card.compact { justify-content: center; border-radius: 10px; }
-  .grp { border: 1px dashed rgba(255,255,255,0.16); border-radius: 16px; background: rgba(255,255,255,0.012); }
-  .grp.focus { border-color: rgba(255,255,255,0.55); }
+  .pill { background: #121216; border-radius: 999px; align-items: center; justify-content: center; padding: 0 16px; }
+  .note { background: rgba(20,20,24,0.92); border-radius: 12px; flex-direction: column; padding: 10px 14px; gap: 4px; }
+  .grp { border-radius: 16px; background: rgba(255,255,255,0.012); }
   .glbl { position: absolute; top: -11px; left: 20px; background: #09090b; padding: 1px 8px; font-size: 11.5px; color: #a1a1aa; }
-  .gbox { background: rgba(16,16,20,0.88); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-  .gbox.focus { border-color: rgba(255,255,255,0.88); }
+  .gbox { background: rgba(16,16,20,0.88); border-radius: 14px; padding: 10px 12px; flex-direction: column; gap: 8px; }
   .gitems { display: grid; gap: 8px; flex: 1; }
   .gitem { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 9px; padding: 8px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
   .t { font-size: 13.5px; font-weight: 600; color: #f4f4f5; }
@@ -85,6 +133,8 @@ export function exportStandaloneHTML(doc: FlowPicDocument) {
   .czh { font-size: 12.5px; color: #e4e4e7; }
   .cen { font-size: 11px; color: #71717a; margin-top: 2px; }
   .bar { position: absolute; left: 0; bottom: 0; height: 2px; background: rgba(255,255,255,0.85); width: 0%; }
+  @keyframes dashflow { to { stroke-dashoffset: -24; } }
+  .anim-dash { animation: dashflow 0.9s linear infinite; }
 </style>
 </head>
 <body>
@@ -93,43 +143,69 @@ export function exportStandaloneHTML(doc: FlowPicDocument) {
   <button class="btn" id="pp">暂停</button>
 </div>
 <div class="vp" id="vp">
-  <div class="scaler" id="sc"><div class="cam" id="cam"><svg class="edges" id="svg" viewBox="0 0 1280 640"></svg><div class="nodes" id="nds"></div></div></div>
+  <div class="scaler" id="sc"><div class="cam" id="cam"><svg class="edges" id="svg" viewBox="0 0 1280 620"></svg><div class="nodes" id="nds"></div></div></div>
   <div class="dock-wrap"><div class="dock"><div class="tabs" id="tabs"></div><div class="cap"><div class="czh" id="czh"></div><div class="cen" id="cen"></div></div><div class="bar" id="bar"></div></div></div>
 </div>
 <script>
 const DOC = ${safeJson};
+const PAL = {
+  neutral:{b:'rgba(255,255,255,0.12)',f:'rgba(255,255,255,0.88)',p:'#ffffff',e:'rgba(255,255,255,0.34)'},
+  sky:{b:'rgba(56,189,248,0.35)',f:'rgba(56,189,248,0.92)',p:'#38bdf8',e:'rgba(56,189,248,0.55)'},
+  emerald:{b:'rgba(52,211,153,0.35)',f:'rgba(52,211,153,0.92)',p:'#34d399',e:'rgba(52,211,153,0.55)'},
+  amber:{b:'rgba(251,191,36,0.35)',f:'rgba(251,191,36,0.92)',p:'#fbbf24',e:'rgba(251,191,36,0.55)'},
+  rose:{b:'rgba(251,113,133,0.35)',f:'rgba(251,113,133,0.92)',p:'#fb7185',e:'rgba(251,113,133,0.55)'},
+  violet:{b:'rgba(167,139,250,0.35)',f:'rgba(167,139,250,0.92)',p:'#a78bfa',e:'rgba(167,139,250,0.55)'}
+};
 let idx = 0, playing = true, prog = 0, last = performance.now(), pulses = [];
 const hT = document.getElementById('hT'), hS = document.getElementById('hS'), pp = document.getElementById('pp');
 const vp = document.getElementById('vp'), sc = document.getElementById('sc'), cam = document.getElementById('cam');
 const svg = document.getElementById('svg'), nds = document.getElementById('nds'), tabs = document.getElementById('tabs');
 const czh = document.getElementById('czh'), cen = document.getElementById('cen'), bar = document.getElementById('bar');
 hT.textContent = DOC.title; hS.textContent = DOC.subtitle || '';
-function scale() { const r = vp.getBoundingClientRect(); const k = Math.min((r.width-24)/1280, (r.height-110)/610, 1.18); sc.style.transform = 'translateY(-30px) scale(' + k + ')'; }
+function scale() { const r = vp.getBoundingClientRect(); const k = Math.min((r.width-24)/1280, (r.height-110)/610, 1.18); sc.style.transform = 'translateY(-28px) scale(' + k + ')'; }
 window.addEventListener('resize', scale); scale();
 function eff(n, s) { const ov = (s.overrides && s.overrides[n.id]) || {}; return Object.assign({}, n, ov, { vis: (s.states && s.states[n.id]) || 'context' }); }
 function port(n, p, o) { o = o ?? 0.5; if(p==='top') return {x:n.x+n.w*o,y:n.y}; if(p==='bottom') return {x:n.x+n.w*o,y:n.y+n.h}; if(p==='left') return {x:n.x,y:n.y+n.h*o}; return {x:n.x+n.w,y:n.y+n.h*o}; }
-function pathD(a, b) { const dx=b.x-a.x, dy=b.y-a.y; if(Math.abs(dx)<2||Math.abs(dy)<2) return 'M '+a.x+' '+a.y+' L '+b.x+' '+b.y; const my=a.y+dy/2, r=Math.min(10,Math.abs(dx)/2,Math.abs(dy)/2), sx=dx>0?1:-1, sy=dy>0?1:-1; return 'M '+a.x+' '+a.y+' L '+a.x+' '+(my-sy*r)+' Q '+a.x+' '+my+' '+(a.x+sx*r)+' '+my+' L '+(b.x-sx*r)+' '+my+' Q '+b.x+' '+my+' '+b.x+' '+(my+sy*r)+' L '+b.x+' '+b.y; }
+function pathD(a, b, curve) {
+  if(curve==='straight') return 'M '+a.x+' '+a.y+' L '+b.x+' '+b.y;
+  if(curve==='bezier') { const dy=(b.y-a.y)*0.5; return 'M '+a.x+' '+a.y+' C '+a.x+' '+(a.y+dy)+', '+b.x+' '+(b.y-dy)+', '+b.x+' '+b.y; }
+  const dx=b.x-a.x, dy=b.y-a.y; if(Math.abs(dx)<2||Math.abs(dy)<2) return 'M '+a.x+' '+a.y+' L '+b.x+' '+b.y;
+  const my=a.y+dy/2, r=Math.min(10,Math.abs(dx)/2,Math.abs(dy)/2), sx=dx>0?1:-1, sy=dy>0?1:-1;
+  return 'M '+a.x+' '+a.y+' L '+a.x+' '+(my-sy*r)+' Q '+a.x+' '+my+' '+(a.x+sx*r)+' '+my+' L '+(b.x-sx*r)+' '+my+' Q '+b.x+' '+my+' '+b.x+' '+(my+sy*r)+' L '+b.x+' '+b.y;
+}
 const doms = new Map();
 function render() {
   const s = DOC.scenes[idx], map = new Map();
   DOC.nodes.forEach(n => {
     const e = eff(n, s); map.set(n.id, e);
+    const pal = PAL[e.accent||'neutral']||PAL.neutral;
+    const bc = e.vis==='focus'?pal.f:pal.b;
+    const bs = e.borderStyle||(e.type==='group'?'dashed':'solid');
+    const st = 'border:'+(bs==='double'?'3px double ':'1px '+(bs==='glow'?'solid ':bs+' '))+bc+';'+(bs==='glow'?'box-shadow:0 0 22px '+pal.b+';':'');
     let d = doms.get(n.id); if(!d){ d = document.createElement('div'); nds.appendChild(d); doms.set(n.id, d); }
-    d.className = 'nd ' + e.vis + ' ' + (e.type==='group'?'grp':e.type==='grid-group'?'gbox':'card') + (e.variant?' '+e.variant:'');
+    d.className = 'nd ' + e.vis;
     d.style.left=e.x+'px'; d.style.top=e.y+'px'; d.style.width=e.w+'px'; d.style.height=e.h+'px';
-    if(e.type==='group') d.innerHTML='<div class="glbl">'+e.title+'</div>';
-    else if(e.type==='grid-group') d.innerHTML='<div style="font-size:11.5px;text-align:center;color:#d4d4d8;">'+e.title+' ('+(e.items||[]).length+')</div>'+(e.variant==='compact'?'':'<div class="gitems" style="grid-template-columns:repeat('+(e.cols||3)+',1fr)">'+(e.items||[]).map(i=>'<div class="gitem"><div class="t" style="font-size:11.5px">'+i.title+'</div><div class="s" style="font-size:9.5px">'+(i.sub||'')+'</div></div>').join('')+'</div>');
-    else d.innerHTML='<div><div class="t">'+e.title+'</div>'+(e.subtitle&&e.variant!=='compact'?'<div class="s">'+e.subtitle+'</div>':'')+'</div>'+(e.badge&&e.variant!=='compact'&&e.variant!=='vertical'?'<div class="badge">'+e.badge+'</div>':'');
+    if(e.type==='group') d.innerHTML='<div class="box grp" style="'+st+'"><div class="glbl">'+e.title+'</div></div>';
+    else if(e.type==='decision') d.innerHTML='<div style="position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><polygon points="50,2 98,50 50,98 2,50" fill="#141419" stroke="'+bc+'" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div style="position:relative;text-align:center;padding:0 16px"><div class="t" style="font-size:12.5px">'+e.title+'</div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div></div>';
+    else if(e.type==='database') d.innerHTML='<div style="position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 200 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><path d="M 4 18 L 4 82 C 4 92 48 98 100 98 C 152 98 196 92 196 82 L 196 18 Z" fill="#141419" stroke="'+bc+'" stroke-width="1.5" vector-effect="non-scaling-stroke"/><ellipse cx="100" cy="18" rx="96" ry="13" fill="#1a1a22" stroke="'+bc+'" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div style="position:relative;padding-top:14px;text-align:center"><div class="t" style="font-size:13px">'+e.title+'</div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div></div>';
+    else if(e.type==='pill') d.innerHTML='<div class="box pill" style="'+st+'"><div class="t" style="font-size:12.5px">'+e.title+'</div></div>';
+    else if(e.type==='note') d.innerHTML='<div class="box note" style="'+st+'border-left:3px solid '+pal.p+'"><div class="t" style="font-size:12px">'+e.title+'</div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div>';
+    else if(e.type==='grid-group') d.innerHTML='<div class="box gbox" style="'+st+'"><div style="font-size:11.5px;text-align:center;color:#d4d4d8;">'+e.title+' ('+(e.items||[]).length+')</div>'+(e.variant==='compact'?'':'<div class="gitems" style="grid-template-columns:repeat('+(e.cols||3)+',1fr)">'+(e.items||[]).map(i=>'<div class="gitem"><div class="t" style="font-size:11.5px">'+i.title+'</div><div class="s" style="font-size:9.5px">'+(i.sub||'')+'</div></div>').join('')+'</div>')+'</div>';
+    else d.innerHTML='<div class="box card '+(e.variant||'')+'" style="'+st+'"><div><div class="t">'+e.title+'</div>'+(e.subtitle&&e.variant!=='compact'?'<div class="s">'+e.subtitle+'</div>':'')+'</div>'+(e.badge&&e.variant!=='compact'&&e.variant!=='vertical'?'<div class="badge">'+e.badge+'</div>':'')+'</div>';
   });
   const c = s.camera || {scale:1,tx:0,ty:0};
   cam.style.transform = 'translate('+(c.tx||0)+'px,'+(c.ty||0)+'px) scale('+(c.scale||1)+')';
   const edges = (DOC.edges||[]).concat(s.extraEdges||[]); pulses = [];
-  svg.innerHTML = edges.map((ed, i) => {
+  const defs = '<defs>'+Object.keys(PAL).map(k=>'<marker id="a-'+k+'" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="'+PAL[k].p+'"/></marker>').join('')+'</defs>';
+  svg.innerHTML = defs + edges.map((ed, i) => {
     const a = map.get(ed.from), b = map.get(ed.to); if(!a||!b||a.vis==='hidden'||b.vis==='hidden') return '';
-    const p1 = port(a, ed.fromPort||'bottom', ed.fromOffset), p2 = port(b, ed.toPort||'top', ed.toOffset), d = pathD(p1, p2);
+    const p1 = port(a, ed.fromPort||'bottom', ed.fromOffset), p2 = port(b, ed.toPort||'top', ed.toOffset), d = pathD(p1, p2, ed.curve||'orthogonal');
     const dim = a.vis==='dim'||b.vis==='dim';
+    const ck = ed.color||'neutral', pal = PAL[ck]||PAL.neutral;
+    const ss = ed.strokeStyle||(ed.dashed?'dashed':'solid');
+    const da = ss==='dashed'?'6 4':ss==='dotted'?'2 4':ss==='animated-dash'?'6 6':'';
     if(!dim && ed.pulse!==false) pulses.push({p:'ep'+i, c:'ec'+i, o:(i*0.23)%1});
-    return '<g opacity="'+(dim?0.14:0.85)+'"><path id="ep'+i+'" d="'+d+'" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.3"/><circle cx="'+p1.x+'" cy="'+p1.y+'" r="3" fill="#09090b" stroke="rgba(255,255,255,0.75)"/><circle cx="'+p2.x+'" cy="'+p2.y+'" r="3" fill="#09090b" stroke="rgba(255,255,255,0.75)"/>'+(!dim&&ed.pulse!==false?'<circle id="ec'+i+'" cx="'+p1.x+'" cy="'+p1.y+'" r="2.5" fill="#fff"/>':'')+(ed.label?'<text x="'+((p1.x+p2.x)/2)+'" y="'+((p1.y+p2.y)/2-4)+'" fill="#a1a1aa" font-size="11" text-anchor="middle">'+ed.label+'</text>':'')+'</g>';
+    return '<g opacity="'+(dim?0.14:0.88)+'"><path id="ep'+i+'" d="'+d+'" fill="none" stroke="'+pal.e+'" stroke-width="'+(ed.strokeWidth||1.35)+'" '+(da?'stroke-dasharray="'+da+'"':'')+' class="'+(ss==='animated-dash'?'anim-dash':'')+'" '+(ed.markerEnd==='arrow'?'marker-end="url(#a-'+ck+')"':'')+'/>'+((ed.markerStart||'dot')==='dot'?'<circle cx="'+p1.x+'" cy="'+p1.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+((ed.markerEnd||'dot')==='dot'?'<circle cx="'+p2.x+'" cy="'+p2.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+(!dim&&ed.pulse!==false?'<circle id="ec'+i+'" cx="'+p1.x+'" cy="'+p1.y+'" r="2.5" fill="'+pal.p+'"/>':'')+(ed.label?'<text x="'+((p1.x+p2.x)/2)+'" y="'+((p1.y+p2.y)/2-4)+'" fill="#a1a1aa" font-size="11" text-anchor="middle">'+ed.label+'</text>':'')+'</g>';
   }).join('');
   tabs.innerHTML = DOC.scenes.map((x, i) => '<button class="tab '+(i===idx?'active':'')+'" onclick="go('+i+')">'+x.label+'</button>').join('');
   czh.textContent = s.captionZh||''; cen.textContent = s.captionEn||'';

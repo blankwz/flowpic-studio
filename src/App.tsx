@@ -13,6 +13,7 @@ export default function App() {
     mode,
     selectedType,
     selectedId,
+    selectedNodeIds,
     connectMode,
     toast,
     nextScene,
@@ -20,6 +21,7 @@ export default function App() {
     togglePlay,
     toggleConnectMode,
     deleteNode,
+    deleteSelectedNodes,
     deleteEdge,
     notify,
   } = useFlowStore();
@@ -54,15 +56,16 @@ export default function App() {
         if (connectMode) toggleConnectMode();
         setAiOpen(false);
         setProjectsOpen(false);
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && mode === 'edit' && selectedId) {
-        if (selectedType === 'node') deleteNode(selectedId);
-        else if (selectedType === 'edge') deleteEdge(selectedId);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && mode === 'edit') {
+        if (selectedNodeIds.length > 1) deleteSelectedNodes();
+        else if (selectedType === 'node' && selectedId) deleteNode(selectedId);
+        else if (selectedType === 'edge' && selectedId) deleteEdge(selectedId);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, selectedType, selectedId, connectMode, nextScene, prevScene, togglePlay, toggleConnectMode, deleteNode, deleteEdge, notify]);
+  }, [mode, selectedType, selectedId, selectedNodeIds, connectMode, nextScene, prevScene, togglePlay, toggleConnectMode, deleteNode, deleteSelectedNodes, deleteEdge, notify]);
 
   return (
     <div className="w-full h-full flex flex-col dot-grid-bg overflow-hidden">
