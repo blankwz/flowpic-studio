@@ -61,8 +61,9 @@ const GROUPS: ShortcutGroup[] = [
     ],
   },
   {
-    title: '演示与分镜播放',
+    title: '演示与全局检索',
     items: [
+      { keys: ['Ctrl', 'K'], desc: '打开全局命令面板（跨子画布搜索并定位节点）' },
       { keys: ['Space'], desc: '演示模式下暂停 / 继续自动播放' },
       { keys: ['←', '→'], desc: '切换上一个 / 下一个演示分镜' },
       { keys: ['?'], desc: '打开或关闭快捷键总览面板' },

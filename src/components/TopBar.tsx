@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Circle, Download, FolderOpen, Keyboard, Maximize2, Minimize2, Pause, Play, Redo2, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Circle, Download, FolderOpen, Keyboard, Maximize2, Minimize2, Pause, Play, Redo2, Search, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
-import { exportJSON, exportStagePNG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
+import { exportJSON, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
 
 interface TopBarProps {
   onOpenAI: () => void;
   onOpenProjects: () => void;
   onOpenShortcuts: () => void;
+  onOpenPalette: () => void;
   stageRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpenShortcuts, stageRef }) => {
+export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpenShortcuts, onOpenPalette, stageRef }) => {
   const {
     projects,
     activeProjectId,
@@ -67,6 +68,18 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
       notify('已导出高清 PNG 截图');
     } catch {
       notify('PNG 导出失败，请重试');
+    }
+  };
+
+  const handleSVG = async () => {
+    setExportOpen(false);
+    if (!stageRef.current) return;
+    try {
+      const sc = doc.scenes[sceneIdx];
+      await exportStageSVG(stageRef.current, doc.title, sc?.label ?? 'scene');
+      notify('已导出矢量 SVG 文件');
+    } catch {
+      notify('SVG 导出失败，请重试');
     }
   };
 
@@ -211,6 +224,19 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
 
         <button
           type="button"
+          onClick={onOpenPalette}
+          title="全局搜索节点与命令 (Ctrl+K)"
+          className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+        >
+          <Search size={13} />
+          <span className="hidden lg:inline text-[11px] text-zinc-400">搜索</span>
+          <kbd className="hidden lg:inline rounded border border-white/12 bg-white/[0.05] px-1 text-[9.5px] font-mono text-zinc-400">
+            Ctrl+K
+          </kbd>
+        </button>
+
+        <button
+          type="button"
           onClick={onOpenShortcuts}
           title="快捷键总览 (?)"
           className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
@@ -238,6 +264,9 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
               </button>
               <button type="button" onClick={() => { setExportOpen(false); exportJSON(doc); notify('已导出 .flowpic.json'); }} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
                 FlowPic JSON 源码
+              </button>
+              <button type="button" onClick={handleSVG} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
+                当前分镜矢量 SVG
               </button>
               <button type="button" onClick={handlePNG} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
                 当前分镜高清 PNG

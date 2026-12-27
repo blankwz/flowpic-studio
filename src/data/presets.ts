@@ -1,6 +1,6 @@
 import type { FlowPicDocument } from '../schema/flowpic';
 
-export type PresetKey = 'personal' | 'rag' | 'microservices' | 'cicd' | 'homelab' | 'blank';
+export type PresetKey = 'personal' | 'multiagent' | 'rag' | 'microservices' | 'cicd' | 'homelab' | 'blank';
 
 export interface PresetMeta {
   key: PresetKey;
@@ -326,8 +326,144 @@ export function createBlankPreset(): FlowPicDocument {
   };
 }
 
+export function createMultiAgentPreset(): FlowPicDocument {
+  return {
+    version: '1.0',
+    title: 'Multi-Agent Orchestrator',
+    subtitle: '多智能体协作与可钻取子画布模板',
+    logo: 'workflow',
+    autoPlayMs: 3600,
+    nodes: [
+      { id: 'user-goal', type: 'pill', title: 'User Task Prompt', subtitle: '任务目标输入', icon: 'sparkles', accent: 'neutral', x: 500, y: 24, w: 280, h: 46 },
+      { id: 'planner', type: 'card', title: 'Planner Agent', subtitle: '意图拆解 · DAG 任务图规划', icon: 'workflow', accent: 'neutral', badge: 'Router', x: 480, y: 112, w: 320, h: 64 },
+      {
+        id: 'research-box',
+        type: 'subcanvas',
+        title: 'Research Swarm 模块盒',
+        subtitle: '3 节点 · 双击进入子画布查看检索链路',
+        icon: 'box',
+        accent: 'neutral',
+        borderStyle: 'double',
+        badge: '3 项',
+        x: 164,
+        y: 232,
+        w: 296,
+        h: 74,
+        subDoc: {
+          version: '1.0',
+          title: 'Research Swarm 子画布',
+          subtitle: '并行检索与交叉核验流水线',
+          logo: 'globe',
+          autoPlayMs: 3600,
+          nodes: [
+            { id: 'rs-web', type: 'card', title: 'Web Search Worker', subtitle: '实时网页检索与正文抓取', icon: 'globe', accent: 'neutral', x: 200, y: 200, w: 260, h: 64 },
+            { id: 'rs-kb', type: 'database', title: 'Vector Knowledge Base', subtitle: '私有知识库混合向量检索', icon: 'database', accent: 'neutral', x: 520, y: 200, w: 260, h: 68 },
+            { id: 'rs-merge', type: 'card', title: 'Evidence Synthesizer', subtitle: '去重排序与引用溯源合并', icon: 'layers', accent: 'neutral', x: 840, y: 200, w: 260, h: 64 },
+          ],
+          edges: [
+            { id: 'rse1', from: 'rs-web', to: 'rs-merge', fromPort: 'right', toPort: 'left', pulse: true },
+            { id: 'rse2', from: 'rs-kb', to: 'rs-merge', fromPort: 'right', toPort: 'left', pulse: true },
+          ],
+          scenes: [
+            {
+              id: 'rs-all',
+              icon: 'grid',
+              label: '全景 Overview',
+              captionZh: 'Research Swarm 内部并行执行公网搜索与私有知识库检索，由 Synthesizer 汇总为带引用证据包。',
+              captionEn: 'Parallel web and vector retrieval merged by the Evidence Synthesizer.',
+              states: { 'rs-web': 'focus', 'rs-kb': 'focus', 'rs-merge': 'context' },
+              camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
+            },
+          ],
+        },
+      },
+      {
+        id: 'coder-box',
+        type: 'subcanvas',
+        title: 'Sandbox Coder 模块盒',
+        subtitle: '3 节点 · 双击进入子画布查看沙箱闭环',
+        icon: 'box',
+        accent: 'neutral',
+        borderStyle: 'double',
+        badge: '3 项',
+        x: 820,
+        y: 232,
+        w: 296,
+        h: 74,
+        subDoc: {
+          version: '1.0',
+          title: 'Sandbox Coder 子画布',
+          subtitle: '代码生成、隔离执行与单测修复闭环',
+          logo: 'terminal',
+          autoPlayMs: 3600,
+          nodes: [
+            { id: 'cd-gen', type: 'card', title: 'Code Generator', subtitle: '增量补丁编写与类型检查', icon: 'terminal', accent: 'neutral', x: 200, y: 200, w: 256, h: 64 },
+            { id: 'cd-vm', type: 'card', title: 'Isolated Sandbox VM', subtitle: '安全容器内执行编译与测试', icon: 'cpu', accent: 'neutral', x: 520, y: 200, w: 256, h: 64 },
+            { id: 'cd-check', type: 'decision', title: 'Tests Pass?', subtitle: '失败则回流自动修复', icon: 'shield', accent: 'neutral', x: 840, y: 200, w: 248, h: 64 },
+          ],
+          edges: [
+            { id: 'cde1', from: 'cd-gen', to: 'cd-vm', fromPort: 'right', toPort: 'left', pulse: true },
+            { id: 'cde2', from: 'cd-vm', to: 'cd-check', fromPort: 'right', toPort: 'left', pulse: true },
+          ],
+          scenes: [
+            {
+              id: 'cd-all',
+              icon: 'grid',
+              label: '全景 Overview',
+              captionZh: '代码在隔离沙箱内完成构建与单测校验，未通过时自动回流至生成器修复。',
+              captionEn: 'Generated patches run in an isolated sandbox and loop back on test failure.',
+              states: { 'cd-gen': 'context', 'cd-vm': 'focus', 'cd-check': 'focus' },
+              camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
+            },
+          ],
+        },
+      },
+      { id: 'reviewer', type: 'decision', title: 'Quality Gate', subtitle: '事实核验与安全合规审查', icon: 'shield', accent: 'neutral', x: 492, y: 362, w: 296, h: 64 },
+      { id: 'delivery', type: 'card', title: 'Final Deliverable', subtitle: '结构化报告 / 可执行代码 / 演示产出', icon: 'layers', accent: 'neutral', badge: 'Output', x: 480, y: 476, w: 320, h: 64 },
+    ],
+    edges: [
+      { id: 'ma1', from: 'user-goal', to: 'planner', fromPort: 'bottom', toPort: 'top', pulse: true },
+      { id: 'ma2', from: 'planner', to: 'research-box', fromPort: 'bottom', fromOffset: 0.25, toPort: 'top', label: '检索任务', pulse: true },
+      { id: 'ma3', from: 'planner', to: 'coder-box', fromPort: 'bottom', fromOffset: 0.75, toPort: 'top', label: '工程任务', pulse: true },
+      { id: 'ma4', from: 'research-box', to: 'reviewer', fromPort: 'bottom', toPort: 'top', toOffset: 0.25, pulse: true },
+      { id: 'ma5', from: 'coder-box', to: 'reviewer', fromPort: 'bottom', toPort: 'top', toOffset: 0.75, pulse: true },
+      { id: 'ma6', from: 'reviewer', to: 'delivery', fromPort: 'bottom', toPort: 'top', label: '通过 Pass', pulse: true },
+    ],
+    scenes: [
+      {
+        id: 'ma-all',
+        icon: 'grid',
+        label: '全景 Overview',
+        captionZh: '主画布展示顶层多智能体协作链路，双击左右两个模块盒可直接钻取查看内部子画布细节。',
+        captionEn: 'Top-level multi-agent orchestration with two drill-down sub-canvas module boxes.',
+        states: { 'user-goal': 'context', planner: 'context', 'research-box': 'context', 'coder-box': 'context', reviewer: 'context', delivery: 'context' },
+        camera: { scale: 0.96, tx: 0, ty: -8 },
+      },
+      {
+        id: 'ma-dispatch',
+        icon: 'workflow',
+        label: '并行分发 Dispatch',
+        captionZh: 'Planner 将复杂目标拆解为并行子图，分别下发至 Research Swarm 与 Sandbox Coder 模块盒。',
+        captionEn: 'Planner decomposes the task and dispatches parallel work to Research and Coder sub-canvases.',
+        states: { 'user-goal': 'dim', planner: 'focus', 'research-box': 'focus', 'coder-box': 'focus', reviewer: 'dim', delivery: 'hidden' },
+        camera: { autoFit: true, scale: 1, tx: 0, ty: 0 },
+      },
+      {
+        id: 'ma-gate',
+        icon: 'shield',
+        label: '质量门禁 Delivery',
+        captionZh: '所有子智能体产出汇入 Quality Gate 完成事实核验与合规检查后交付最终成果。',
+        captionEn: 'Outputs converge at the Quality Gate before final delivery.',
+        states: { 'user-goal': 'hidden', planner: 'hidden', 'research-box': 'context', 'coder-box': 'context', reviewer: 'focus', delivery: 'focus' },
+        camera: { autoFit: true, scale: 1, tx: 0, ty: 0 },
+      },
+    ],
+  };
+}
+
 export const PRESET_CATALOG: PresetMeta[] = [
   { key: 'personal', title: 'Personal Agent Stack', category: 'AI 架构', desc: '1:1 复刻原视频 7 分镜：专网、多端客户端、三机算力、9→3×3 网格形变与共享记忆。', meta: '10 节点 · 7 分镜', factory: createPersonalAgentStackPreset },
+  { key: 'multiagent', title: 'Multi-Agent Orchestrator', category: '嵌套子画布', desc: '内置 2 个可双击钻取的子画布模块盒，演示顶层架构与深层明细的无损联动。', meta: '6 节点 + 2 子画布 · 3 分镜', factory: createMultiAgentPreset },
   { key: 'rag', title: 'Enterprise AI RAG Pipeline', category: 'AI 流水线', desc: '企业级检索增强生成、混合检索与多模型路由架构。', meta: '7 节点 · 4 分镜', factory: createRAGPipelinePreset },
   { key: 'microservices', title: 'Cloud-Native E-Commerce', category: '云原生', desc: '边缘 WAF、K8s Envoy 网关、领域微服务与 Kafka/Redis/PG 数据层。', meta: '7 节点 · 4 分镜', factory: createMicroservicesPreset },
   { key: 'cicd', title: 'CI/CD Release Pipeline', category: '研发流程', desc: '横向研发交付链路：Git 触发、自动化构建、安全扫描与金丝雀灰度发布。', meta: '5 节点 · 3 分镜', factory: createCICDPreset },

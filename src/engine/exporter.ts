@@ -1,4 +1,4 @@
-import { toPng } from 'html-to-image';
+import { toPng, toSvg } from 'html-to-image';
 import type { FlowPicDocument } from '../schema/flowpic';
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -30,6 +30,17 @@ export async function exportStagePNG(stageElement: HTMLElement, title: string, s
   const res = await fetch(dataUrl);
   const blob = await res.blob();
   downloadBlob(blob, `${slug(title)}_${slug(sceneLabel)}.png`);
+}
+
+export async function exportStageSVG(stageElement: HTMLElement, title: string, sceneLabel: string) {
+  const dataUrl = await toSvg(stageElement, {
+    backgroundColor: '#09090b',
+    cacheBust: true,
+  });
+  const commaIdx = dataUrl.indexOf(',');
+  const raw = commaIdx >= 0 ? decodeURIComponent(dataUrl.slice(commaIdx + 1)) : dataUrl;
+  const blob = new Blob([raw], { type: 'image/svg+xml;charset=utf-8' });
+  downloadBlob(blob, `${slug(title)}_${slug(sceneLabel)}.svg`);
 }
 
 /**

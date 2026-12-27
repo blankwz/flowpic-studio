@@ -7,6 +7,7 @@ import { Inspector } from './components/Inspector';
 import { AIStudioModal } from './components/AIStudioModal';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { CommandPalette } from './components/CommandPalette';
 import { useFlowStore } from './store/useFlowStore';
 import { compressImageFile } from './engine/imageCompress';
 import type { NodeType } from './schema/flowpic';
@@ -58,6 +59,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [spacePanActive, setSpacePanActive] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -94,6 +96,12 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName ?? '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -189,10 +197,11 @@ export default function App() {
       else if (e.key === 'ArrowLeft') prevScene();
       else if (e.key === 'Escape') {
         if (connectMode) toggleConnectMode();
-        else if (aiOpen || projectsOpen || shortcutsOpen) {
+        else if (aiOpen || projectsOpen || shortcutsOpen || paletteOpen) {
           setAiOpen(false);
           setProjectsOpen(false);
           setShortcutsOpen(false);
+          setPaletteOpen(false);
         } else if (navPath.length > 0) {
           exitSubCanvas();
         }
@@ -223,6 +232,7 @@ export default function App() {
     aiOpen,
     projectsOpen,
     shortcutsOpen,
+    paletteOpen,
     nextScene,
     prevScene,
     togglePlay,
@@ -248,6 +258,7 @@ export default function App() {
         onOpenAI={() => setAiOpen(true)}
         onOpenProjects={() => setProjectsOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenPalette={() => setPaletteOpen(true)}
         stageRef={stageRef}
       />
 
@@ -261,6 +272,13 @@ export default function App() {
       <ProjectsDrawer open={projectsOpen} onClose={() => setProjectsOpen(false)} />
       <AIStudioModal open={aiOpen} onClose={() => setAiOpen(false)} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onOpenProjects={() => setProjectsOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        stageRef={stageRef}
+      />
 
       {toast && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 rounded-full border border-white/15 bg-[#18181b]/95 px-4 py-1.5 text-xs text-white shadow-xl backdrop-blur-md">

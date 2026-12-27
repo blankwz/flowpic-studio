@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import type { FlowEdge, FlowNode, FlowPicDocument, FlowScene, NodeVisibility, PortSide } from '../schema/flowpic';
-import { applyAutoLayout, getDefaultNodeSize } from '../engine/layout';
+import { applyAutoLayout, getDefaultNodeSize, STAGE_H, STAGE_W } from '../engine/layout';
 import { loadProjectsFromIDB, saveProjectsToIDB } from '../engine/storage';
 import { createPersonalAgentStackPreset, createPresetByKey, type PresetKey } from '../data/presets';
 
@@ -192,6 +192,7 @@ interface FlowState {
   // Sub-Canvas Drill-Down (Encapsulate & Open Module Box)
   enterSubCanvas: (nodeId: string) => void;
   exitSubCanvas: (toDepth?: number) => void;
+  navigateToNode: (path: NavCrumb[], nodeId: string) => void;
   packSelectedIntoSubCanvas: (boxTitle?: string) => void;
   unpackSubCanvas: (nodeId: string) => void;
 
@@ -518,6 +519,36 @@ export const useFlowStore = create<FlowState>()(
           zoom: 1,
         });
         get().notify(nextPath.length === 0 ? `已返回主画布：${targetDoc.title}` : `已返回：${targetDoc.title}`);
+      },
+
+      navigateToNode: (path, nodeId) => {
+        const { projects, activeProjectId, zoom } = get();
+        const root = projects.find((p) => p.id === activeProjectId)?.doc;
+        if (!root) return;
+        const targetDoc = getNestedDoc(root, path);
+        const node = targetDoc.nodes.find((n) => n.id === nodeId);
+        if (!node) return;
+        const def = getDefaultNodeSize(node);
+        const cx = (node.x ?? 0) + (node.w ?? def.w) / 2;
+        const cy = (node.y ?? 0) + (node.h ?? def.h) / 2;
+        const targetZoom = Math.max(1, Math.min(1.5, zoom));
+        const nextPanX = (STAGE_W / 2 - cx) * targetZoom;
+        const nextPanY = (STAGE_H / 2 - cy) * targetZoom;
+        set({
+          navPath: path,
+          doc: targetDoc,
+          sceneIdx: 0,
+          mode: 'edit',
+          isPlaying: false,
+          selectedType: 'node',
+          selectedId: nodeId,
+          selectedNodeIds: [nodeId],
+          inspectorTab: 'element',
+          panX: nextPanX,
+          panY: nextPanY,
+          zoom: targetZoom,
+        });
+        get().notify(`已定位至：${node.title}`);
       },
 
       packSelectedIntoSubCanvas: (boxTitle) => {
