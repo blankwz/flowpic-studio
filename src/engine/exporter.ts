@@ -150,15 +150,21 @@ export function exportStandaloneHTML(doc: FlowPicDocument) {
 </head>
 <body>
 <div class="top">
-  <div class="brand"><span id="hT"></span><span class="sub" id="hS"></span></div>
-  <button class="btn" id="pp">暂停</button>
+  <div class="brand">
+    <button class="btn" id="backBtn" style="display:none;margin-right:4px;">返回上级</button>
+    <span id="hT"></span><span class="sub" id="hS"></span>
+  </div>
+  <div style="display:flex;gap:6px;">
+    <button class="btn" id="fsBtn">全屏</button>
+    <button class="btn" id="pp">暂停</button>
+  </div>
 </div>
 <div class="vp" id="vp">
   <div class="scaler" id="sc"><div class="cam" id="cam"><svg class="edges" id="svg" viewBox="0 0 1280 620"></svg><div class="nodes" id="nds"></div></div></div>
   <div class="dock-wrap"><div class="dock"><div class="tabs" id="tabs"></div><div class="cap"><div class="czh" id="czh"></div><div class="cen" id="cen"></div></div><div class="bar" id="bar"></div></div></div>
 </div>
 <script>
-const DOC = ${safeJson};
+const ROOT_DOC = ${safeJson};
 const PAL = {
   neutral:{b:'rgba(255,255,255,0.12)',f:'rgba(255,255,255,0.88)',p:'#ffffff',e:'rgba(255,255,255,0.34)'},
   sky:{b:'rgba(56,189,248,0.35)',f:'rgba(56,189,248,0.92)',p:'#38bdf8',e:'rgba(56,189,248,0.55)'},
@@ -167,12 +173,18 @@ const PAL = {
   rose:{b:'rgba(251,113,133,0.35)',f:'rgba(251,113,133,0.92)',p:'#fb7185',e:'rgba(251,113,133,0.55)'},
   violet:{b:'rgba(167,139,250,0.35)',f:'rgba(167,139,250,0.92)',p:'#a78bfa',e:'rgba(167,139,250,0.55)'}
 };
-let idx = 0, playing = true, prog = 0, last = performance.now(), pulses = [];
+const stack = [{ doc: ROOT_DOC, idx: 0 }];
+let DOC = ROOT_DOC, idx = 0, playing = true, prog = 0, last = performance.now(), pulses = [];
 const hT = document.getElementById('hT'), hS = document.getElementById('hS'), pp = document.getElementById('pp');
+const backBtn = document.getElementById('backBtn'), fsBtn = document.getElementById('fsBtn');
 const vp = document.getElementById('vp'), sc = document.getElementById('sc'), cam = document.getElementById('cam');
 const svg = document.getElementById('svg'), nds = document.getElementById('nds'), tabs = document.getElementById('tabs');
 const czh = document.getElementById('czh'), cen = document.getElementById('cen'), bar = document.getElementById('bar');
-hT.textContent = DOC.title; hS.textContent = DOC.subtitle || '';
+function syncHeader() {
+  backBtn.style.display = stack.length > 1 ? 'inline-block' : 'none';
+  hT.textContent = stack.map(x => x.doc.title).join(' / ');
+  hS.textContent = DOC.subtitle || '';
+}
 function scale() { const r = vp.getBoundingClientRect(); const k = Math.min((r.width-24)/1280, (r.height-110)/610, 1.18); sc.style.transform = 'translateY(-28px) scale(' + k + ')'; }
 window.addEventListener('resize', scale); scale();
 function eff(n, s) { const ov = (s.overrides && s.overrides[n.id]) || {}; return Object.assign({}, n, ov, { vis: (s.states && s.states[n.id]) || 'context' }); }
@@ -187,8 +199,30 @@ function pathD(a, b, curve) {
   return 'M '+a.x+' '+a.y+' L '+a.x+' '+(my-sy*r)+' Q '+a.x+' '+my+' '+(a.x+sx*r)+' '+my+' L '+(b.x-sx*r)+' '+my+' Q '+b.x+' '+my+' '+b.x+' '+(my+sy*r)+' L '+b.x+' '+b.y;
 }
 const doms = new Map();
+function enterSub(subDoc) {
+  if (!subDoc) return;
+  stack[stack.length - 1].idx = idx;
+  stack.push({ doc: subDoc, idx: 0 });
+  DOC = subDoc; idx = 0; prog = 0;
+  doms.clear(); nds.innerHTML = '';
+  syncHeader(); render();
+}
+function exitSub() {
+  if (stack.length <= 1) return;
+  stack.pop();
+  const top = stack[stack.length - 1];
+  DOC = top.doc; idx = top.idx; prog = 0;
+  doms.clear(); nds.innerHTML = '';
+  syncHeader(); render();
+}
+backBtn.onclick = exitSub;
+fsBtn.onclick = function() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
+  else document.exitFullscreen().catch(()=>{});
+};
 function render() {
-  const s = DOC.scenes[idx], map = new Map();
+  syncHeader();
+  const s = DOC.scenes[idx] || DOC.scenes[0], map = new Map();
   DOC.nodes.forEach(n => {
     const e = eff(n, s); map.set(n.id, e);
     const pal = PAL[e.accent||'neutral']||PAL.neutral;
@@ -198,6 +232,8 @@ function render() {
     let d = doms.get(n.id); if(!d){ d = document.createElement('div'); nds.appendChild(d); doms.set(n.id, d); }
     d.className = 'nd ' + e.vis;
     d.style.left=e.x+'px'; d.style.top=e.y+'px'; d.style.width=e.w+'px'; d.style.height=e.h+'px';
+    d.style.cursor = e.type==='subcanvas' && e.subDoc ? 'pointer' : '';
+    d.ondblclick = e.type==='subcanvas' && e.subDoc ? function(){ enterSub(e.subDoc); } : null;
     if(e.type==='group') d.innerHTML='<div class="box grp" style="'+st+'"><div class="glbl">'+e.title+'</div></div>';
     else if(e.type==='decision') d.innerHTML='<div class="box card" style="'+st+'"><div style="display:flex;align-items:center;gap:10px;"><div style="width:18px;height:18px;border:1px solid rgba(255,255,255,0.22);border-radius:4px;transform:rotate(45deg);flex-shrink:0;"></div><div><div class="t" style="font-size:13px">'+e.title+'</div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div></div><div class="badge">IF</div></div>';
     else if(e.type==='database') d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:8px;right:8px;bottom:-5px;height:10px;border:1px solid '+bc+';border-top:none;border-radius:0 0 10px 10px;background:#0e0e11;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13px">'+e.title+'</div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div><div class="badge">'+(e.badge||'Storage')+'</div></div></div>';
@@ -205,7 +241,10 @@ function render() {
     else if(e.type==='note') d.innerHTML='<div class="box note" style="'+st+'"><div style="display:flex;justify-content:space-between;align-items:center;"><div class="t" style="font-size:11.5px">'+e.title+'</div><span style="font-size:9.5px;color:#71717a;letter-spacing:0.08em;">NOTE</span></div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div>';
     else if(e.type==='text') d.innerHTML='<div style="width:100%;height:100%;display:flex;align-items:center;font-weight:600;color:'+pal.p+';font-size:'+(e.fontSize||18)+'px;">'+e.title+'</div>';
     else if(e.type==='image') d.innerHTML='<div class="box" style="'+st+'border-radius:13px;flex-direction:column;background:#121216;">'+(e.imageUrl?'<img src="'+e.imageUrl+'" style="width:100%;flex:1;min-height:0;object-fit:'+(e.imageFit||'cover')+';"/>':'<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#71717a;font-size:11px;">IMG</div>')+'<div style="padding:6px 12px;border-top:1px solid rgba(255,255,255,0.06);font-size:11.5px;">'+e.title+'</div></div>';
-    else if(e.type==='subcanvas') d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:12px;right:12px;top:-5px;height:8px;border:1px solid '+bc+';border-bottom:none;border-radius:9px 9px 0 0;background:#111116;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13.5px">'+e.title+'</div><div class="s">'+(e.subDoc?e.subDoc.nodes.length+' 节点 · 子画布模块':(e.subtitle||'子画布模块'))+'</div></div><div class="badge">Module</div></div></div>';
+    else if(e.type==='subcanvas') {
+      d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:12px;right:12px;top:-5px;height:8px;border:1px solid '+bc+';border-bottom:none;border-radius:9px 9px 0 0;background:#111116;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13.5px">'+e.title+'</div><div class="s">'+(e.subDoc?e.subDoc.nodes.length+' 节点 · 双击进入子画布':(e.subtitle||'子画布模块'))+'</div></div><button class="badge" style="cursor:pointer;color:#e4e4e7;" data-enter="1">进入</button></div></div>';
+      const eb = d.querySelector('[data-enter]'); if (eb && e.subDoc) eb.onclick = function(ev){ ev.stopPropagation(); enterSub(e.subDoc); };
+    }
     else if(e.type==='grid-group') d.innerHTML='<div class="box gbox" style="'+st+'"><div style="font-size:11.5px;text-align:center;color:#d4d4d8;">'+e.title+' ('+(e.items||[]).length+')</div>'+(e.variant==='compact'?'':'<div class="gitems" style="grid-template-columns:repeat('+(e.cols||3)+',1fr)">'+(e.items||[]).map(i=>'<div class="gitem"><div class="t" style="font-size:11.5px">'+i.title+'</div><div class="s" style="font-size:9.5px">'+(i.sub||'')+'</div></div>').join('')+'</div>')+'</div>';
     else d.innerHTML='<div class="box card '+(e.variant||'')+'" style="'+st+'"><div><div class="t">'+e.title+'</div>'+(e.subtitle&&e.variant!=='compact'?'<div class="s">'+e.subtitle+'</div>':'')+'</div>'+(e.badge&&e.variant!=='compact'&&e.variant!=='vertical'?'<div class="badge">'+e.badge+'</div>':'')+'</div>';
   });
@@ -228,7 +267,14 @@ function render() {
 }
 window.go = function(i){ idx = i; prog = 0; render(); };
 pp.onclick = function(){ playing = !playing; pp.textContent = playing ? '暂停' : '播放'; };
-window.addEventListener('keydown', e => { if(e.key==='ArrowRight') go((idx+1)%DOC.scenes.length); if(e.key==='ArrowLeft') go((idx-1+DOC.scenes.length)%DOC.scenes.length); if(e.key===' '){ e.preventDefault(); pp.click(); }});
+window.addEventListener('keydown', e => {
+  if(e.altKey && e.key==='ArrowLeft' && stack.length>1){ e.preventDefault(); exitSub(); return; }
+  if(e.key==='Escape' && stack.length>1){ exitSub(); return; }
+  if(e.key.toLowerCase()==='f'){ fsBtn.click(); return; }
+  if(e.key==='ArrowRight') go((idx+1)%DOC.scenes.length);
+  if(e.key==='ArrowLeft') go((idx-1+DOC.scenes.length)%DOC.scenes.length);
+  if(e.key===' '){ e.preventDefault(); pp.click(); }
+});
 function tick(t) {
   const dt = Math.min(100, t - last); last = t;
   const cyc = (t % 2200) / 2200;

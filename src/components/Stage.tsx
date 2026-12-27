@@ -67,9 +67,19 @@ interface WireDraft {
   hoverTargetId: string | null;
 }
 
+interface SpacingRuler {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  dist: number;
+  axis: 'h' | 'v';
+}
+
 interface SnapGuides {
   x: number | null;
   y: number | null;
+  spacings: SpacingRuler[];
 }
 
 interface MarqueeBox {
@@ -117,7 +127,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
   const [inlineTitle, setInlineTitle] = useState('');
   const [inlineSub, setInlineSub] = useState('');
   const [wireDraft, setWireDraft] = useState<WireDraft | null>(null);
-  const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null });
+  const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null, spacings: [] });
   const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
 
@@ -428,11 +438,44 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
           const oCy = o.y + o.h / 2;
           if (Math.abs(myCx - oCx) <= 7) { nx = Math.round(oCx - orig.w / 2); snapX = oCx; }
           else if (Math.abs(nx - o.x) <= 7) { nx = o.x; snapX = o.x; }
+          else if (Math.abs(nx + orig.w - (o.x + o.w)) <= 7) { nx = o.x + o.w - orig.w; snapX = o.x + o.w; }
           if (Math.abs(myCy - oCy) <= 7) { ny = Math.round(oCy - orig.h / 2); snapY = oCy; }
           else if (Math.abs(ny - o.y) <= 7) { ny = o.y; snapY = o.y; }
+          else if (Math.abs(ny + orig.h - (o.y + o.h)) <= 7) { ny = o.y + o.h - orig.h; snapY = o.y + o.h; }
         }
 
-        setGuides({ x: snapX, y: snapY });
+        // Compute nearest horizontal & vertical spacing rulers (Figma-style px indicators)
+        const spacings: SpacingRuler[] = [];
+        let bestH: SpacingRuler | null = null;
+        let bestV: SpacingRuler | null = null;
+        for (const o of others) {
+          const yOverlap = Math.min(ny + orig.h, o.y + o.h) - Math.max(ny, o.y);
+          if (yOverlap > 8) {
+            const midY = (Math.max(ny, o.y) + Math.min(ny + orig.h, o.y + o.h)) / 2;
+            const gapR = o.x - (nx + orig.w);
+            const gapL = nx - (o.x + o.w);
+            if (gapR > 4 && gapR <= 240 && (!bestH || gapR < bestH.dist)) {
+              bestH = { x1: nx + orig.w, y1: midY, x2: o.x, y2: midY, dist: Math.round(gapR), axis: 'h' };
+            } else if (gapL > 4 && gapL <= 240 && (!bestH || gapL < bestH.dist)) {
+              bestH = { x1: o.x + o.w, y1: midY, x2: nx, y2: midY, dist: Math.round(gapL), axis: 'h' };
+            }
+          }
+          const xOverlap = Math.min(nx + orig.w, o.x + o.w) - Math.max(nx, o.x);
+          if (xOverlap > 8) {
+            const midX = (Math.max(nx, o.x) + Math.min(nx + orig.w, o.x + o.w)) / 2;
+            const gapB = o.y - (ny + orig.h);
+            const gapT = ny - (o.y + o.h);
+            if (gapB > 4 && gapB <= 240 && (!bestV || gapB < bestV.dist)) {
+              bestV = { x1: midX, y1: ny + orig.h, x2: midX, y2: o.y, dist: Math.round(gapB), axis: 'v' };
+            } else if (gapT > 4 && gapT <= 240 && (!bestV || gapT < bestV.dist)) {
+              bestV = { x1: midX, y1: o.y + o.h, x2: midX, y2: ny, dist: Math.round(gapT), axis: 'v' };
+            }
+          }
+        }
+        if (bestH) spacings.push(bestH);
+        if (bestV) spacings.push(bestV);
+
+        setGuides({ x: snapX, y: snapY, spacings });
         moveOrResizeNode(node.id, { x: nx, y: ny });
       }
     };
@@ -440,7 +483,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     const onUp = () => {
       if (moved) {
         setDraggingIds(new Set());
-        setGuides({ x: null, y: null });
+        setGuides({ x: null, y: null, spacings: [] });
       }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -583,6 +626,30 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
             {guides.y !== null && (
               <line x1={-4000} y1={guides.y} x2={4000} y2={guides.y} stroke="rgba(56,189,248,0.55)" strokeWidth={1} strokeDasharray="4 4" />
             )}
+            {guides.spacings.map((sp, i) => {
+              const mx = (sp.x1 + sp.x2) / 2;
+              const my = (sp.y1 + sp.y2) / 2;
+              return (
+                <g key={`sp-${i}`}>
+                  <line x1={sp.x1} y1={sp.y1} x2={sp.x2} y2={sp.y2} stroke="rgba(56,189,248,0.75)" strokeWidth={1} />
+                  {sp.axis === 'h' ? (
+                    <>
+                      <line x1={sp.x1} y1={sp.y1 - 4} x2={sp.x1} y2={sp.y1 + 4} stroke="rgba(56,189,248,0.75)" strokeWidth={1} />
+                      <line x1={sp.x2} y1={sp.y2 - 4} x2={sp.x2} y2={sp.y2 + 4} stroke="rgba(56,189,248,0.75)" strokeWidth={1} />
+                    </>
+                  ) : (
+                    <>
+                      <line x1={sp.x1 - 4} y1={sp.y1} x2={sp.x1 + 4} y2={sp.y1} stroke="rgba(56,189,248,0.75)" strokeWidth={1} />
+                      <line x1={sp.x2 - 4} y1={sp.y2} x2={sp.x2 + 4} y2={sp.y2} stroke="rgba(56,189,248,0.75)" strokeWidth={1} />
+                    </>
+                  )}
+                  <rect x={mx - 19} y={my - 8} width={38} height={16} rx={4} fill="#0c4a6e" stroke="rgba(56,189,248,0.7)" strokeWidth={0.8} />
+                  <text x={mx} y={my} textAnchor="middle" dominantBaseline="central" fontSize={9.5} fontWeight={600} fill="#e0f2fe">
+                    {sp.dist}px
+                  </text>
+                </g>
+              );
+            })}
 
             {renderedEdges.map(({ edge, idx, p1, p2, d, lx, ly, isDim, isFocus }) => {
               const isSelected = selectedType === 'edge' && selectedId === edge.id;
