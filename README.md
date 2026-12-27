@@ -43,13 +43,13 @@ FlowPic Studio 是一款面向架构图、流程图与技术演示的交互式�
 
 ## 快速开始
 
-### 环境要求
-- Node.js 18+
+### 方式一：直接下载绿色单文件 `.exe`（推荐，Windows 免环境）
+前往 [GitHub Releases](https://github.com/blankwz/flowpic-studio/releases) 下载 `FlowPicStudio.exe`，双击即可以独立桌面窗口运行，无需安装 Node.js 或任何依赖，关闭窗口自动退出，所有项目通过本地 IndexedDB 持久化保存。
 
-### Windows 一键启动
-双击项目根目录的 `start.cmd`，脚本会自动检查依赖、启动本地服务并打开浏览器。
+### 方式二：源码启动（开发者）
+环境要求：Node.js 18+（如需自行打包 `.exe`，需额外安装 Go 1.24+）。
 
-### 命令行启动
+Windows 双击项目根目录的 `start.cmd` 自动检查依赖并启动，或使用命令行：
 
 ```bash
 git clone https://github.com/blankwz/flowpic-studio.git
@@ -58,11 +58,11 @@ npm install
 npm run dev
 ```
 
-生产构建：
+生产构建与打包单文件 `.exe`：
 
 ```bash
 npm run build
-npm run preview
+npm run build:exe   # 输出至 release/FlowPicStudio.exe
 ```
 
 ---

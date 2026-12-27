@@ -6,3 +6,4 @@ _frames/
 .env
 .env.local
 tsconfig.tsbuildinfo
+release/

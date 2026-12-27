@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:exe": "npm run build && go build -trimpath -ldflags=\"-s -w -H=windowsgui\" -o release/FlowPicStudio.exe .",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
