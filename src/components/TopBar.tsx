@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Circle, Download, FolderOpen, Pause, Play, Redo2, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, Circle, Download, FolderOpen, Keyboard, Maximize2, Minimize2, Pause, Play, Redo2, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { exportJSON, exportStagePNG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
@@ -7,10 +7,11 @@ import { FlowIcon } from './BrandIcons';
 interface TopBarProps {
   onOpenAI: () => void;
   onOpenProjects: () => void;
+  onOpenShortcuts: () => void;
   stageRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageRef }) => {
+export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpenShortcuts, stageRef }) => {
   const {
     projects,
     activeProjectId,
@@ -31,7 +32,26 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
   } = useFlowStore();
   const [exportOpen, setExportOpen] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const recorderRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      notify('当前浏览器环境不支持全屏切换');
+    }
+  };
 
   const rootTitle = projects.find((p) => p.id === activeProjectId)?.doc.title ?? doc.title;
 
@@ -176,6 +196,26 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
         <button type="button" onClick={togglePlay} title="空格键（演示态）切换播放" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
           {isPlaying ? <Pause size={13} /> : <Play size={13} />}
           <span>{isPlaying ? '暂停' : '播放'}</span>
+        </button>
+
+        {mode === 'present' && (
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title={isFullscreen ? '退出全屏 (F)' : '全屏演示 (F)'}
+            className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onOpenShortcuts}
+          title="快捷键总览 (?)"
+          className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+        >
+          <Keyboard size={14} />
         </button>
 
         <button type="button" onClick={onOpenAI} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white text-[#09090b] text-xs font-semibold hover:bg-zinc-200 cursor-pointer">

@@ -7,6 +7,7 @@ import {
   Check,
   CircleDot,
   Clapperboard,
+  ClipboardPaste,
   Copy,
   Database,
   Diamond,
@@ -19,6 +20,7 @@ import {
   PackageOpen,
   Pencil,
   PlusSquare,
+  Scissors,
   Sparkles,
   SquareDashed,
   StickyNote,
@@ -46,10 +48,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
     doc,
     sceneIdx,
     selectedNodeIds,
+    clipboard,
     setMode,
     select,
     addNodeAt,
     duplicateNode,
+    copySelectedNodes,
+    cutSelectedNodes,
+    pasteClipboardNodes,
     reorderNode,
     deleteNode,
     enterSubCanvas,
@@ -120,8 +126,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
         <button type="button" className={itemCls} onClick={() => { startConnectFrom(nodeId); onClose(); }}>
           <span className="inline-flex items-center gap-2"><GitCommitHorizontal size={13} /> 从此节点连线</span>
         </button>
+        <button type="button" className={itemCls} onClick={() => { setMode('edit'); if (!selectedNodeIds.includes(nodeId)) select('node', nodeId); copySelectedNodes(); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Copy size={13} /> 复制（可跨画布粘贴）</span>
+          <span className="text-[10px] text-zinc-500">Ctrl+C</span>
+        </button>
+        <button type="button" className={itemCls} onClick={() => { setMode('edit'); if (!selectedNodeIds.includes(nodeId)) select('node', nodeId); cutSelectedNodes(); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Scissors size={13} /> 剪切（跨层迁移）</span>
+          <span className="text-[10px] text-zinc-500">Ctrl+X</span>
+        </button>
         <button type="button" className={itemCls} onClick={() => { setMode('edit'); duplicateNode(nodeId); onClose(); }}>
-          <span className="inline-flex items-center gap-2"><Copy size={13} /> 复制节点</span>
+          <span className="inline-flex items-center gap-2"><Copy size={13} /> 原地克隆副本</span>
         </button>
         {!isSubCanvas && (
           <button
@@ -212,6 +226,25 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
 
   const renderCanvasMenu = (stageX: number, stageY: number) => (
     <>
+      {clipboard && clipboard.nodes.length > 0 && (
+        <>
+          <button
+            type="button"
+            className={itemCls}
+            onClick={() => {
+              setMode('edit');
+              pasteClipboardNodes(stageX, stageY);
+              onClose();
+            }}
+          >
+            <span className="inline-flex items-center gap-2 text-sky-300">
+              <ClipboardPaste size={13} /> 粘贴到此处（{clipboard.nodes.length} 项）
+            </span>
+            <span className="text-[10px] text-zinc-500">Ctrl+V</span>
+          </button>
+          {divider}
+        </>
+      )}
       <div className="px-2.5 py-0.5 text-[10.5px] font-medium text-zinc-500">在此处新建素材</div>
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addNodeAt('card', stageX, stageY); onClose(); }}>
         <span className="inline-flex items-center gap-2"><PlusSquare size={13} /> 服务卡片</span><span className="text-[10px] text-zinc-500">1</span>

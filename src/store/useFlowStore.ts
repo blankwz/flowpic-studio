@@ -165,7 +165,14 @@ interface FlowState {
   inspectorTab: InspectorTab;
   connectMode: boolean;
   connectSourceId: string | null;
+  clipboard: { nodes: FlowNode[]; edges: FlowEdge[]; pasteCount: number } | null;
   toast: string | null;
+
+  // Cross-canvas Clipboard & Selection
+  copySelectedNodes: () => void;
+  cutSelectedNodes: () => void;
+  pasteClipboardNodes: (targetX?: number, targetY?: number) => boolean;
+  selectAllNodes: () => void;
 
   // Hydration from IndexedDB
   hydrateFromIDB: () => Promise<void>;
@@ -275,10 +282,154 @@ export const useFlowStore = create<FlowState>()(
       inspectorTab: 'element',
       connectMode: false,
       connectSourceId: null,
+      clipboard: null,
       toast: null,
       panX: 0,
       panY: 0,
       zoom: 1,
+
+      copySelectedNodes: () => {
+        const { doc, selectedNodeIds, selectedType, selectedId } = get();
+        const ids =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : selectedType === 'node' && selectedId
+              ? [selectedId]
+              : [];
+        if (ids.length === 0) return;
+        const idSet = new Set(ids);
+        const pickedNodes = doc.nodes.filter((n) => idSet.has(n.id));
+        if (pickedNodes.length === 0) return;
+        const pickedEdges = doc.edges.filter((e) => idSet.has(e.from) && idSet.has(e.to));
+        set({
+          clipboard: {
+            nodes: JSON.parse(JSON.stringify(pickedNodes)) as FlowNode[],
+            edges: JSON.parse(JSON.stringify(pickedEdges)) as FlowEdge[],
+            pasteCount: 0,
+          },
+        });
+        get().notify(`已复制 ${pickedNodes.length} 个节点（可跨子画布 Ctrl+V 粘贴）`);
+      },
+
+      cutSelectedNodes: () => {
+        const { doc, selectedNodeIds, selectedType, selectedId, projects, activeProjectId, navPath } = get();
+        const ids =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : selectedType === 'node' && selectedId
+              ? [selectedId]
+              : [];
+        if (ids.length === 0) return;
+        const idSet = new Set(ids);
+        const pickedNodes = doc.nodes.filter((n) => idSet.has(n.id));
+        if (pickedNodes.length === 0) return;
+        const pickedEdges = doc.edges.filter((e) => idSet.has(e.from) && idSet.has(e.to));
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: doc.nodes.filter((n) => !idSet.has(n.id)),
+          edges: doc.edges.filter((e) => !idSet.has(e.from) && !idSet.has(e.to)),
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({
+          projects: nextProjects,
+          doc: nextDoc,
+          selectedType: null,
+          selectedId: null,
+          selectedNodeIds: [],
+          clipboard: {
+            nodes: JSON.parse(JSON.stringify(pickedNodes)) as FlowNode[],
+            edges: JSON.parse(JSON.stringify(pickedEdges)) as FlowEdge[],
+            pasteCount: 0,
+          },
+        });
+        get().notify(`已剪切 ${pickedNodes.length} 个节点（切换画布后 Ctrl+V 粘贴）`);
+      },
+
+      pasteClipboardNodes: (targetX, targetY) => {
+        const { clipboard, doc, sceneIdx, panX, panY, zoom, projects, activeProjectId, navPath } = get();
+        if (!clipboard || clipboard.nodes.length === 0) return false;
+
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        clipboard.nodes.forEach((n) => {
+          const def = getDefaultNodeSize(n);
+          const x = n.x ?? 0, y = n.y ?? 0;
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x + (n.w ?? def.w));
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y + (n.h ?? def.h));
+        });
+        const srcCx = Number.isFinite(minX) ? (minX + maxX) / 2 : 640;
+        const srcCy = Number.isFinite(minY) ? (minY + maxY) / 2 : 310;
+
+        const cascade = clipboard.pasteCount * 24;
+        const dstCx = targetX !== undefined ? targetX : 640 - panX / zoom + cascade;
+        const dstCy = targetY !== undefined ? targetY : 310 - panY / zoom + cascade;
+        const dx = Math.round((dstCx - srcCx) / 8) * 8;
+        const dy = Math.round((dstCy - srcCy) / 8) * 8;
+
+        const stamp = Date.now();
+        const idMap = new Map<string, string>();
+        const pastedNodes: FlowNode[] = clipboard.nodes.map((n, i) => {
+          const newId = `n_${stamp}_${i}`;
+          idMap.set(n.id, newId);
+          const cloned = JSON.parse(JSON.stringify(n)) as FlowNode;
+          return {
+            ...cloned,
+            id: newId,
+            x: (cloned.x ?? 0) + dx,
+            y: (cloned.y ?? 0) + dy,
+          };
+        });
+
+        const pastedEdges: FlowEdge[] = clipboard.edges
+          .map((e, i) => {
+            const nf = idMap.get(e.from);
+            const nt = idMap.get(e.to);
+            if (!nf || !nt) return null;
+            const cloned = JSON.parse(JSON.stringify(e)) as FlowEdge;
+            return { ...cloned, id: `e_${stamp}_${i}`, from: nf, to: nt };
+          })
+          .filter((e): e is FlowEdge => e !== null);
+
+        const newIds = pastedNodes.map((n) => n.id);
+        const nextScenes = doc.scenes.map((sc, i) => {
+          const st = { ...sc.states };
+          newIds.forEach((id) => {
+            st[id] = i === sceneIdx ? 'focus' : 'context';
+          });
+          return { ...sc, states: st };
+        });
+
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: [...doc.nodes, ...pastedNodes],
+          edges: [...doc.edges, ...pastedEdges],
+          scenes: nextScenes,
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({
+          projects: nextProjects,
+          doc: nextDoc,
+          selectedType: 'node',
+          selectedId: newIds[0] ?? null,
+          selectedNodeIds: newIds,
+          inspectorTab: 'element',
+          clipboard: { ...clipboard, pasteCount: clipboard.pasteCount + 1 },
+        });
+        get().notify(`已粘贴 ${pastedNodes.length} 个节点`);
+        return true;
+      },
+
+      selectAllNodes: () => {
+        const { doc } = get();
+        const ids = doc.nodes.map((n) => n.id);
+        set({
+          selectedNodeIds: ids,
+          selectedType: ids.length > 0 ? 'node' : null,
+          selectedId: ids[0] ?? null,
+        });
+        if (ids.length > 0) get().notify(`已全选 ${ids.length} 个节点`);
+      },
 
       hydrateFromIDB: async () => {
         const stored = await loadProjectsFromIDB();

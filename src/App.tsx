@@ -6,6 +6,7 @@ import { SceneDock } from './components/SceneDock';
 import { Inspector } from './components/Inspector';
 import { AIStudioModal } from './components/AIStudioModal';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { useFlowStore } from './store/useFlowStore';
 import { compressImageFile } from './engine/imageCompress';
 import type { NodeType } from './schema/flowpic';
@@ -44,6 +45,10 @@ export default function App() {
     deleteNode,
     deleteSelectedNodes,
     deleteEdge,
+    copySelectedNodes,
+    cutSelectedNodes,
+    pasteClipboardNodes,
+    selectAllNodes,
     undoDoc,
     redoDoc,
     hydrateFromIDB,
@@ -52,6 +57,7 @@ export default function App() {
 
   const [aiOpen, setAiOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [spacePanActive, setSpacePanActive] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -59,26 +65,30 @@ export default function App() {
     void hydrateFromIDB();
   }, [hydrateFromIDB]);
 
-  // Global Ctrl+V screenshot paste -> instant Image Node!
+  // Global Ctrl+V: screenshot image paste OR cross-canvas internal node paste
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName ?? '';
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const items = e.clipboardData?.items;
-      if (!items) return;
-      for (const item of items) {
-        if (item.type.startsWith('image/')) {
-          const file = item.getAsFile();
-          if (!file) continue;
-          compressImageFile(file).then((url) => addImageNode(url, '粘贴截图')).catch(() => notify('读取剪贴板图片失败'));
-          e.preventDefault();
-          break;
+      if (items) {
+        for (const item of items) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (!file) continue;
+            compressImageFile(file).then((url) => addImageNode(url, '粘贴截图')).catch(() => notify('读取剪贴板图片失败'));
+            e.preventDefault();
+            return;
+          }
         }
+      }
+      if (mode === 'edit' && pasteClipboardNodes()) {
+        e.preventDefault();
       }
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [addImageNode]);
+  }, [addImageNode, mode, pasteClipboardNodes, notify]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -89,6 +99,34 @@ export default function App() {
         e.preventDefault();
         if (e.shiftKey) redoDoc();
         else undoDoc();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && mode === 'edit') {
+        const k = e.key.toLowerCase();
+        if (k === 'c') {
+          const hasTextSelection = Boolean(window.getSelection()?.toString());
+          if (!hasTextSelection) {
+            e.preventDefault();
+            copySelectedNodes();
+          }
+          return;
+        }
+        if (k === 'x') {
+          e.preventDefault();
+          cutSelectedNodes();
+          return;
+        }
+        if (k === 'a') {
+          e.preventDefault();
+          selectAllNodes();
+          return;
+        }
+      }
+
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
         return;
       }
 
@@ -110,24 +148,34 @@ export default function App() {
       }
 
       const low = e.key.toLowerCase();
-      if (low === 'h') {
-        setActiveTool('hand');
-        notify('已切换为抓手拖动模式（按 V 切回选择）');
-        return;
-      }
-      if (low === 'v') {
-        setActiveTool('select');
-        notify('已切回选择指针');
-        return;
-      }
-      if (low === 'f') {
-        resetViewport();
-        notify('已重置画布视角');
-        return;
-      }
-      if (low === 'c' && mode === 'edit') {
-        toggleConnectMode();
-        return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (low === 'h') {
+          setActiveTool('hand');
+          notify('已切换为抓手拖动模式（按 V 切回选择）');
+          return;
+        }
+        if (low === 'v') {
+          setActiveTool('select');
+          notify('已切回选择指针');
+          return;
+        }
+        if (low === 'f') {
+          if (mode === 'present') {
+            if (!document.fullscreenElement) {
+              void document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+              void document.exitFullscreen().catch(() => {});
+            }
+          } else {
+            resetViewport();
+            notify('已重置画布视角');
+          }
+          return;
+        }
+        if (low === 'c' && mode === 'edit') {
+          toggleConnectMode();
+          return;
+        }
       }
 
       // 1-9 / 0 quick insert in Edit mode
@@ -141,9 +189,10 @@ export default function App() {
       else if (e.key === 'ArrowLeft') prevScene();
       else if (e.key === 'Escape') {
         if (connectMode) toggleConnectMode();
-        else if (aiOpen || projectsOpen) {
+        else if (aiOpen || projectsOpen || shortcutsOpen) {
           setAiOpen(false);
           setProjectsOpen(false);
+          setShortcutsOpen(false);
         } else if (navPath.length > 0) {
           exitSubCanvas();
         }
@@ -173,6 +222,7 @@ export default function App() {
     connectMode,
     aiOpen,
     projectsOpen,
+    shortcutsOpen,
     nextScene,
     prevScene,
     togglePlay,
@@ -184,6 +234,11 @@ export default function App() {
     deleteNode,
     deleteSelectedNodes,
     deleteEdge,
+    copySelectedNodes,
+    cutSelectedNodes,
+    selectAllNodes,
+    undoDoc,
+    redoDoc,
     notify,
   ]);
 
@@ -192,6 +247,7 @@ export default function App() {
       <TopBar
         onOpenAI={() => setAiOpen(true)}
         onOpenProjects={() => setProjectsOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         stageRef={stageRef}
       />
 
@@ -204,6 +260,7 @@ export default function App() {
 
       <ProjectsDrawer open={projectsOpen} onClose={() => setProjectsOpen(false)} />
       <AIStudioModal open={aiOpen} onClose={() => setAiOpen(false)} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {toast && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 rounded-full border border-white/15 bg-[#18181b]/95 px-4 py-1.5 text-xs text-white shadow-xl backdrop-blur-md">

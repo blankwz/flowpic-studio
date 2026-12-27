@@ -9,7 +9,9 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   Box,
+  Copy,
   Eye,
+  Scissors,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -22,6 +24,8 @@ export const BatchToolbar: React.FC = () => {
     alignSelectedNodes,
     distributeSelectedNodes,
     packSelectedIntoSubCanvas,
+    copySelectedNodes,
+    cutSelectedNodes,
     setBatchSceneState,
     deleteSelectedNodes,
   } = useFlowStore();
@@ -48,6 +52,13 @@ export const BatchToolbar: React.FC = () => {
         className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-2.5 py-1 text-[11px] font-semibold hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
       >
         <Box size={12} /> 封装为子画布
+      </button>
+
+      <button type="button" title="复制选中节点 (Ctrl+C，可跨子画布粘贴)" onClick={copySelectedNodes} className={btnCls}>
+        <Copy size={13} />
+      </button>
+      <button type="button" title="剪切选中节点 (Ctrl+X，可跨子画布迁移)" onClick={cutSelectedNodes} className={btnCls}>
+        <Scissors size={13} />
       </button>
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Map as MapIcon, X } from 'lucide-react';
 import { STAGE_H, STAGE_W, resolveEffectiveNode } from '../engine/layout';
 import { useFlowStore } from '../store/useFlowStore';
@@ -9,6 +9,7 @@ const MINI_H = 104;
 export const Minimap: React.FC = () => {
   const { doc, sceneIdx, mode, panX, panY, zoom, setViewport } = useFlowStore();
   const [open, setOpen] = useState(true);
+  const draggingRef = useRef(false);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
 
@@ -66,8 +67,7 @@ export const Minimap: React.FC = () => {
   const vpRectW = vpW * scale;
   const vpRectH = vpH * scale;
 
-  const jumpTo = (e: React.PointerEvent<SVGSVGElement>) => {
-    e.stopPropagation();
+  const panToPointer = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -78,6 +78,27 @@ export const Minimap: React.FC = () => {
     setViewport(nextPanX, nextPanY, zoom);
   };
 
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    e.stopPropagation();
+    draggingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    panToPointer(e);
+  };
+
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!draggingRef.current) return;
+    e.stopPropagation();
+    panToPointer(e);
+  };
+
+  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   return (
     <div
       onClick={(e) => e.stopPropagation()}
@@ -85,7 +106,7 @@ export const Minimap: React.FC = () => {
       className="absolute right-4 bottom-14 z-30 rounded-xl border border-white/12 bg-[#101014]/92 shadow-2xl backdrop-blur-xl overflow-hidden"
     >
       <div className="px-2 py-1 border-b border-white/[0.06] flex items-center justify-between text-[10px] text-zinc-400">
-        <span className="inline-flex items-center gap-1"><MapIcon size={10} /> 缩略导航</span>
+        <span className="inline-flex items-center gap-1"><MapIcon size={10} /> 缩略导航 · {Math.round(zoom * 100)}%</span>
         <button type="button" onClick={() => setOpen(false)} className="text-zinc-500 hover:text-white cursor-pointer">
           <X size={11} />
         </button>
@@ -93,8 +114,11 @@ export const Minimap: React.FC = () => {
       <svg
         width={MINI_W}
         height={MINI_H}
-        onPointerDown={jumpTo}
-        className="block cursor-crosshair"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        className="block cursor-grab active:cursor-grabbing select-none"
       >
         {nodes.map((n) => {
           const x = (n.x - bounds.minX) * scale + offsetX;
