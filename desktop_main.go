@@ -1,16 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -20,8 +24,51 @@ var embeddedDist embed.FS
 const (
 	defaultPort = 17389
 	healthPath  = "/__flowpic_health"
+	ssePath     = "/__flowpic_sse"
 	healthToken = "flowpic-studio-ok"
 )
+
+const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`
+
+type lifecycleTracker struct {
+	active        atomic.Int32
+	everConnected atomic.Bool
+	mu            sync.Mutex
+	lastZeroAt    time.Time
+	startedAt     time.Time
+}
+
+func newLifecycleTracker() *lifecycleTracker {
+	return &lifecycleTracker{startedAt: time.Now()}
+}
+
+func (l *lifecycleTracker) onConnect() {
+	l.active.Add(1)
+	l.everConnected.Store(true)
+}
+
+func (l *lifecycleTracker) onDisconnect() {
+	if l.active.Add(-1) <= 0 {
+		l.mu.Lock()
+		l.lastZeroAt = time.Now()
+		l.mu.Unlock()
+	}
+}
+
+func (l *lifecycleTracker) shouldExit() bool {
+	if l.active.Load() > 0 {
+		return false
+	}
+	if !l.everConnected.Load() {
+		// Give browser up to 45s to open and connect on slow cold starts
+		return time.Since(l.startedAt) > 45*time.Second
+	}
+	l.mu.Lock()
+	zeroAt := l.lastZeroAt
+	l.mu.Unlock()
+	// Wait 4s after last tab closes so F5/Ctrl+R reloads never kill the server
+	return !zeroAt.IsZero() && time.Since(zeroAt) > 4*time.Second
+}
 
 func isExistingInstance(port int) bool {
 	client := &http.Client{Timeout: 400 * time.Millisecond}
@@ -69,7 +116,7 @@ func getProfileDir() string {
 	return dir
 }
 
-func launchAppWindow(browser, url string) *exec.Cmd {
+func launchAppWindow(browser, url string) {
 	if browser != "" {
 		cmd := exec.Command(
 			browser,
@@ -78,56 +125,109 @@ func launchAppWindow(browser, url string) *exec.Cmd {
 			"--user-data-dir="+getProfileDir(),
 			"--no-first-run",
 			"--no-default-browser-check",
+			"--disable-background-mode",
 			"--disable-features=Translate",
 		)
 		if err := cmd.Start(); err == nil {
-			return cmd
+			return
 		}
 	}
 	// Fallback to OS default browser
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-	return nil
 }
 
-func buildHandler() http.Handler {
+func registerSafeMimeTypes() {
+	// Guard against broken Windows registry MIME types (e.g. .js mapped to text/plain)
+	_ = mime.AddExtensionType(".js", "application/javascript; charset=utf-8")
+	_ = mime.AddExtensionType(".mjs", "application/javascript; charset=utf-8")
+	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
+	_ = mime.AddExtensionType(".svg", "image/svg+xml")
+	_ = mime.AddExtensionType(".json", "application/json; charset=utf-8")
+	_ = mime.AddExtensionType(".wasm", "application/wasm")
+}
+
+func buildHandler(tracker *lifecycleTracker) http.Handler {
 	sub, err := fs.Sub(embeddedDist, "dist")
 	if err != nil {
 		panic(err)
 	}
+	indexBytes, err := fs.ReadFile(sub, "index.html")
+	if err != nil {
+		panic(err)
+	}
+	// Inject SSE keepalive hook into served index.html so the server stays alive
+	// as long as any FlowPic Studio window is open and exits cleanly when closed.
+	patchedIndex := bytes.Replace(indexBytes, []byte("</body>"), []byte(heartbeatScript+"</body>"), 1)
 	fileServer := http.FileServer(http.FS(sub))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == healthPath {
+		switch r.URL.Path {
+		case healthPath:
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
 			_, _ = w.Write([]byte(healthToken))
 			return
+
+		case ssePath:
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			flusher, ok := w.(http.Flusher)
+			tracker.onConnect()
+			defer tracker.onDisconnect()
+			_, _ = w.Write([]byte("event: connected\ndata: ok\n\n"))
+			if ok {
+				flusher.Flush()
+			}
+			ticker := time.NewTicker(15 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-ticker.C:
+					_, _ = w.Write([]byte(": keepalive\n\n"))
+					if ok {
+						flusher.Flush()
+					}
+				}
+			}
 		}
 
 		cleanPath := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(r.URL.Path)), "/")
-		if cleanPath == "" || cleanPath == "." {
-			fileServer.ServeHTTP(w, r)
+		if cleanPath == "" || cleanPath == "." || cleanPath == "index.html" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			_, _ = w.Write(patchedIndex)
 			return
 		}
+
 		if f, err := sub.Open(cleanPath); err == nil {
 			_ = f.Close()
+			if ext := strings.ToLower(filepath.Ext(cleanPath)); ext == ".js" || ext == ".mjs" {
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+			} else if ext == ".css" {
+				w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}
 
-		// SPA fallback to index.html
-		r2 := r.Clone(r.Context())
-		r2.URL.Path = "/"
-		fileServer.ServeHTTP(w, r2)
+		// SPA fallback
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(patchedIndex)
 	})
 }
 
 func main() {
+	registerSafeMimeTypes()
 	browser := findChromiumBrowser()
 
 	// Single-instance reuse: if already serving on defaultPort, open window and exit
 	if isExistingInstance(defaultPort) {
 		url := fmt.Sprintf("http://127.0.0.1:%d", defaultPort)
-		_ = launchAppWindow(browser, url)
+		launchAppWindow(browser, url)
 		return
 	}
 
@@ -142,8 +242,9 @@ func main() {
 	addr := ln.Addr().(*net.TCPAddr)
 	url := fmt.Sprintf("http://127.0.0.1:%d", addr.Port)
 
+	tracker := newLifecycleTracker()
 	srv := &http.Server{
-		Handler:           buildHandler(),
+		Handler:           buildHandler(tracker),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -151,16 +252,18 @@ func main() {
 		_ = srv.Serve(ln)
 	}()
 
-	cmd := launchAppWindow(browser, url)
-	if cmd != nil {
-		// Wait until the user closes the standalone FlowPic Studio window, then exit cleanly
-		_ = cmd.Wait()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
-		return
-	}
+	launchAppWindow(browser, url)
 
-	// If fallback default browser was used, keep server alive
-	select {}
+	// Watchdog: stay alive as long as any window is connected via SSE,
+	// and exit gracefully 4s after the last window is closed.
+	watch := time.NewTicker(1 * time.Second)
+	defer watch.Stop()
+	for range watch.C {
+		if tracker.shouldExit() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = srv.Shutdown(ctx)
+			cancel()
+			return
+		}
+	}
 }
