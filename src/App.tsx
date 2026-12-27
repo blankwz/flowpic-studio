@@ -7,6 +7,7 @@ import { Inspector } from './components/Inspector';
 import { AIStudioModal } from './components/AIStudioModal';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { useFlowStore } from './store/useFlowStore';
+import { compressImageFile } from './engine/imageCompress';
 import type { NodeType } from './schema/flowpic';
 
 const DIGIT_TO_NODE_TYPE: Record<string, NodeType> = {
@@ -43,6 +44,8 @@ export default function App() {
     deleteNode,
     deleteSelectedNodes,
     deleteEdge,
+    undoDoc,
+    redoDoc,
     notify,
   } = useFlowStore();
 
@@ -62,13 +65,7 @@ export default function App() {
         if (item.type.startsWith('image/')) {
           const file = item.getAsFile();
           if (!file) continue;
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === 'string') {
-              addImageNode(reader.result, '粘贴截图');
-            }
-          };
-          reader.readAsDataURL(file);
+          compressImageFile(file).then((url) => addImageNode(url, '粘贴截图')).catch(() => notify('读取剪贴板图片失败'));
           e.preventDefault();
           break;
         }
@@ -85,13 +82,8 @@ export default function App() {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) {
-          useFlowStore.temporal.getState().redo();
-          notify('已重做');
-        } else {
-          useFlowStore.temporal.getState().undo();
-          notify('已撤销');
-        }
+        if (e.shiftKey) redoDoc();
+        else undoDoc();
         return;
       }
 

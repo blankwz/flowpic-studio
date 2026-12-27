@@ -170,7 +170,9 @@ function pathD(a, b, curve) {
   if(curve==='straight') return 'M '+a.x+' '+a.y+' L '+b.x+' '+b.y;
   if(curve==='bezier') { const dy=(b.y-a.y)*0.5; return 'M '+a.x+' '+a.y+' C '+a.x+' '+(a.y+dy)+', '+b.x+' '+(b.y-dy)+', '+b.x+' '+b.y; }
   const dx=b.x-a.x, dy=b.y-a.y; if(Math.abs(dx)<2||Math.abs(dy)<2) return 'M '+a.x+' '+a.y+' L '+b.x+' '+b.y;
-  const my=a.y+dy/2, r=Math.min(10,Math.abs(dx)/2,Math.abs(dy)/2), sx=dx>0?1:-1, sy=dy>0?1:-1;
+  const my=a.y+dy/2;
+  if(curve==='step') return 'M '+a.x+' '+a.y+' L '+a.x+' '+my+' L '+b.x+' '+my+' L '+b.x+' '+b.y;
+  const r=Math.min(10,Math.abs(dx)/2,Math.abs(dy)/2), sx=dx>0?1:-1, sy=dy>0?1:-1;
   return 'M '+a.x+' '+a.y+' L '+a.x+' '+(my-sy*r)+' Q '+a.x+' '+my+' '+(a.x+sx*r)+' '+my+' L '+(b.x-sx*r)+' '+my+' Q '+b.x+' '+my+' '+b.x+' '+(my+sy*r)+' L '+b.x+' '+b.y;
 }
 const doms = new Map();
@@ -190,6 +192,9 @@ function render() {
     else if(e.type==='database') d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:8px;right:8px;bottom:-5px;height:10px;border:1px solid '+bc+';border-top:none;border-radius:0 0 10px 10px;background:#0e0e11;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13px">'+e.title+'</div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div><div class="badge">'+(e.badge||'Storage')+'</div></div></div>';
     else if(e.type==='pill') d.innerHTML='<div class="box pill" style="'+st+'"><div class="t" style="font-size:12.5px;font-weight:500;">'+e.title+'</div></div>';
     else if(e.type==='note') d.innerHTML='<div class="box note" style="'+st+'"><div style="display:flex;justify-content:space-between;align-items:center;"><div class="t" style="font-size:11.5px">'+e.title+'</div><span style="font-size:9.5px;color:#71717a;letter-spacing:0.08em;">NOTE</span></div>'+(e.subtitle?'<div class="s">'+e.subtitle+'</div>':'')+'</div>';
+    else if(e.type==='text') d.innerHTML='<div style="width:100%;height:100%;display:flex;align-items:center;font-weight:600;color:'+pal.p+';font-size:'+(e.fontSize||18)+'px;">'+e.title+'</div>';
+    else if(e.type==='image') d.innerHTML='<div class="box" style="'+st+'border-radius:13px;flex-direction:column;background:#121216;">'+(e.imageUrl?'<img src="'+e.imageUrl+'" style="width:100%;flex:1;min-height:0;object-fit:'+(e.imageFit||'cover')+';"/>':'<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#71717a;font-size:11px;">IMG</div>')+'<div style="padding:6px 12px;border-top:1px solid rgba(255,255,255,0.06);font-size:11.5px;">'+e.title+'</div></div>';
+    else if(e.type==='subcanvas') d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:12px;right:12px;top:-5px;height:8px;border:1px solid '+bc+';border-bottom:none;border-radius:9px 9px 0 0;background:#111116;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13.5px">'+e.title+'</div><div class="s">'+(e.subDoc?e.subDoc.nodes.length+' 节点 · 子画布模块':(e.subtitle||'子画布模块'))+'</div></div><div class="badge">Module</div></div></div>';
     else if(e.type==='grid-group') d.innerHTML='<div class="box gbox" style="'+st+'"><div style="font-size:11.5px;text-align:center;color:#d4d4d8;">'+e.title+' ('+(e.items||[]).length+')</div>'+(e.variant==='compact'?'':'<div class="gitems" style="grid-template-columns:repeat('+(e.cols||3)+',1fr)">'+(e.items||[]).map(i=>'<div class="gitem"><div class="t" style="font-size:11.5px">'+i.title+'</div><div class="s" style="font-size:9.5px">'+(i.sub||'')+'</div></div>').join('')+'</div>')+'</div>';
     else d.innerHTML='<div class="box card '+(e.variant||'')+'" style="'+st+'"><div><div class="t">'+e.title+'</div>'+(e.subtitle&&e.variant!=='compact'?'<div class="s">'+e.subtitle+'</div>':'')+'</div>'+(e.badge&&e.variant!=='compact'&&e.variant!=='vertical'?'<div class="badge">'+e.badge+'</div>':'')+'</div>';
   });

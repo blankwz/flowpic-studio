@@ -25,6 +25,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
     togglePlay,
     runAutoLayout,
     exitSubCanvas,
+    undoDoc,
+    redoDoc,
     notify,
   } = useFlowStore();
   const [exportOpen, setExportOpen] = useState(false);
@@ -33,15 +35,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, stageR
 
   const rootTitle = projects.find((p) => p.id === activeProjectId)?.doc.title ?? doc.title;
 
-  const handleUndo = () => {
-    useFlowStore.temporal.getState().undo();
-    notify('已撤销上一步');
-  };
-
-  const handleRedo = () => {
-    useFlowStore.temporal.getState().redo();
-    notify('已重做');
-  };
+  const handleUndo = () => undoDoc();
+  const handleRedo = () => redoDoc();
 
   const handlePNG = async () => {
     setExportOpen(false);

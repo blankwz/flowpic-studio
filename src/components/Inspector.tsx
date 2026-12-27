@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { ArrowLeft, ArrowRight, Copy, Eye, FolderInput, PackageOpen, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
+import { compressImageFile } from '../engine/imageCompress';
 import type {
   BorderStyle,
   EdgeCurve,
@@ -85,23 +86,18 @@ export const Inspector: React.FC = () => {
   const selectedNode = selectedType === 'node' ? doc.nodes.find((n) => n.id === selectedId) : undefined;
   const selectedEdge = selectedType === 'edge' ? doc.edges.find((e) => e.id === selectedId) : undefined;
 
-  const handleUploadImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !selectedNode) return;
-    if (file.size > 4 * 1024 * 1024) {
-      notify('图片请控制在 4MB 以内');
+    try {
+      const url = await compressImageFile(file);
+      updateNode(selectedNode.id, { imageUrl: url });
+      notify('已更新节点图片（已自动压缩优化）');
+    } catch {
+      notify('图片读取失败');
+    } finally {
       e.target.value = '';
-      return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        updateNode(selectedNode.id, { imageUrl: reader.result });
-        notify('已更新节点图片');
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const inputCls =

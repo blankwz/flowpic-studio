@@ -62,7 +62,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
     deleteEdge,
     addScene,
     runAutoLayout,
-    notify,
+    undoDoc,
   } = useFlowStore();
 
   useEffect(() => {
@@ -250,7 +250,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
       <button type="button" className={itemCls} onClick={() => { setMode('edit'); addScene(); onClose(); }}>
         <span className="inline-flex items-center gap-2"><Clapperboard size={13} /> 新增演示分镜</span>
       </button>
-      <button type="button" className={itemCls} onClick={() => { useFlowStore.temporal.getState().undo(); notify('已撤销上一步'); onClose(); }}>
+      <button type="button" className={itemCls} onClick={() => { undoDoc(); onClose(); }}>
         <span className="inline-flex items-center gap-2"><Undo2 size={13} /> 撤销</span><span className="text-[10px] text-zinc-500">Ctrl+Z</span>
       </button>
     </>

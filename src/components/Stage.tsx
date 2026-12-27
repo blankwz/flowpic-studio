@@ -215,35 +215,37 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     };
   };
 
-  // Infinite Canvas Wheel Zoom (centered around cursor!)
+  // Infinite Canvas Wheel Zoom (centered around cursor, accounting for -24px vertical stage offset)
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const vp = viewportRef.current;
     if (!vp) return;
     const rect = vp.getBoundingClientRect();
     const cursorX = e.clientX - rect.left - rect.width / 2;
-    const cursorY = e.clientY - rect.top - rect.height / 2;
+    const cursorY = e.clientY - rect.top - rect.height / 2 + 24;
 
     const factor = e.deltaY < 0 ? 1.09 : 0.92;
     const nextZoom = Math.max(0.2, Math.min(3.0, Number((zoom * factor).toFixed(3))));
     const ratio = nextZoom / zoom;
     const nextPanX = cursorX - (cursorX - panX) * ratio;
-    const nextPanY = cursorY - (cursorY - panY) * ratio;
+    const nextPanY = cursorY - (cursorY - panY) * ratio - 24;
     setViewport(nextPanX, nextPanY, nextZoom);
   };
 
-  // Infinite Canvas Panning (Hand tool, Spacebar hold, or Middle-Mouse button) OR Marquee Selection
+  // Infinite Canvas Panning (Hand tool, Spacebar hold, or Middle-Mouse button hold) OR Marquee Selection
   const handleViewportPointerDown = (e: React.PointerEvent) => {
     setContextMenu(null);
 
-    // Middle mouse button OR Hand mode => pan infinite canvas!
+    // Middle mouse button hold OR Hand mode => pan infinite canvas with grabbing hand cursor!
     if (e.button === 1 || (e.button === 0 && isHandMode)) {
       e.preventDefault();
+      e.stopPropagation();
       const startX = e.clientX;
       const startY = e.clientY;
       const origPanX = panX;
       const origPanY = panY;
       setIsPanning(true);
+      document.body.style.cursor = 'grabbing';
 
       const onMove = (ev: PointerEvent) => {
         setViewport(origPanX + (ev.clientX - startX), origPanY + (ev.clientY - startY), zoom);
@@ -251,6 +253,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
 
       const onUp = () => {
         setIsPanning(false);
+        document.body.style.cursor = '';
         justFinishedDragRef.current = true;
         setTimeout(() => { justFinishedDragRef.current = false; }, 50);
         window.removeEventListener('pointermove', onMove);
@@ -498,6 +501,12 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     <section
       ref={viewportRef}
       style={gridStyle}
+      onMouseDown={(e) => {
+        if (e.button === 1) e.preventDefault(); // Block browser native middle-click autoscroll
+      }}
+      onAuxClick={(e) => {
+        if (e.button === 1) e.preventDefault();
+      }}
       onPointerDown={handleViewportPointerDown}
       onWheel={handleWheel}
       onClick={() => {
@@ -512,7 +521,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
         setContextMenu({ kind: 'canvas', clientX: e.clientX, clientY: e.clientY, stageX: pt.x, stageY: pt.y });
       }}
       className={`relative flex-1 overflow-hidden flex items-center justify-center select-none ${
-        isHandMode ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
+        isPanning ? 'cursor-grabbing' : isHandMode ? 'cursor-grab' : 'cursor-default'
       }`}
     >
       <BatchToolbar />

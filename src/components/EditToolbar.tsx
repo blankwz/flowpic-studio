@@ -17,6 +17,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
+import { compressImageFile } from '../engine/imageCompress';
 
 export const EditToolbar: React.FC = () => {
   const {
@@ -35,22 +36,17 @@ export const EditToolbar: React.FC = () => {
 
   if (mode !== 'edit') return null;
 
-  const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      notify('图片请控制在 4MB 以内，以便本地持久化');
+    try {
+      const url = await compressImageFile(file);
+      addImageNode(url, file.name.replace(/\.[^.]+$/, ''));
+    } catch {
+      notify('图片读取失败');
+    } finally {
       e.target.value = '';
-      return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        addImageNode(reader.result, file.name.replace(/\.[^.]+$/, ''));
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const btnCls =

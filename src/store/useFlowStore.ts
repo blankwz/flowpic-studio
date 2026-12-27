@@ -160,6 +160,10 @@ interface FlowState {
   connectSourceId: string | null;
   toast: string | null;
 
+  // Undo/Redo with localStorage project-tree sync
+  undoDoc: () => void;
+  redoDoc: () => void;
+
   // Infinite Canvas Viewport
   panX: number;
   panY: number;
@@ -265,6 +269,22 @@ export const useFlowStore = create<FlowState>()(
       panX: 0,
       panY: 0,
       zoom: 1,
+
+      undoDoc: () => {
+        useFlowStore.temporal.getState().undo();
+        const { projects, activeProjectId, navPath, doc } = get();
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, doc);
+        set({ projects: nextProjects });
+        get().notify('已撤销上一步');
+      },
+
+      redoDoc: () => {
+        useFlowStore.temporal.getState().redo();
+        const { projects, activeProjectId, navPath, doc } = get();
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, doc);
+        set({ projects: nextProjects });
+        get().notify('已重做');
+      },
 
       setViewport: (panX, panY, zoom) => set({ panX, panY, zoom: Math.max(0.2, Math.min(3, zoom)) }),
       resetViewport: () => set({ panX: 0, panY: 0, zoom: 1 }),
