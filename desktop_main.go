@@ -28,7 +28,7 @@ const (
 	healthPath  = "/__flowpic_health"
 	ssePath     = "/__flowpic_sse"
 	magpieProxy = "/__magpie/"
-	healthToken = "flowpic-studio-v1.5.0"
+	healthToken = "flowpic-studio-v1.5.1"
 )
 
 const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`
@@ -151,6 +151,14 @@ func registerSafeMimeTypes() {
 	_ = mime.AddExtensionType(".wasm", "application/wasm")
 }
 
+var magpieHTTPClient = &http.Client{
+	Timeout: 0, // Do not sever active SSE streams mid-generation
+	Transport: &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 90 * time.Second,
+	},
+}
+
 func handleMagpieProxy(w http.ResponseWriter, r *http.Request) {
 	rawTarget := strings.TrimSpace(r.Header.Get("X-Magpie-Target"))
 	if rawTarget == "" {
@@ -193,8 +201,7 @@ func handleMagpieProxy(w http.ResponseWriter, r *http.Request) {
 	if auth := r.Header.Get("Authorization"); auth != "" {
 		upReq.Header.Set("Authorization", auth)
 	}
-	client := &http.Client{Timeout: 180 * time.Second}
-	resp, err := client.Do(upReq)
+	resp, err := magpieHTTPClient.Do(upReq)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusBadGateway)

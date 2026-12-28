@@ -61,6 +61,40 @@ function formatTime(ts: number): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+/**
+ * Chunk-boundary-safe extractor for inline <think>...</think> blocks inside streamed content.
+ */
+function splitThinkFromContent(raw: string): { inlineReasoning: string; visibleContent: string; inThink: boolean } {
+  let inlineReasoning = '';
+  let visibleContent = '';
+  let cursor = 0;
+  let inThink = false;
+  const lower = raw.toLowerCase();
+
+  while (cursor < raw.length) {
+    if (!inThink) {
+      const openIdx = lower.indexOf('<think>', cursor);
+      if (openIdx === -1) {
+        visibleContent += raw.slice(cursor);
+        break;
+      }
+      visibleContent += raw.slice(cursor, openIdx);
+      cursor = openIdx + 7;
+      inThink = true;
+    } else {
+      const closeIdx = lower.indexOf('</think>', cursor);
+      if (closeIdx === -1) {
+        inlineReasoning += raw.slice(cursor);
+        break;
+      }
+      inlineReasoning += raw.slice(cursor, closeIdx);
+      cursor = closeIdx + 8;
+      inThink = false;
+    }
+  }
+  return { inlineReasoning, visibleContent, inThink };
+}
+
 export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) => {
   const { doc, setDoc, createProject, notify } = useFlowStore();
   const [tab, setTab] = useState<ModalTab>('generate');
@@ -87,12 +121,29 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
   const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
 
   useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!generating) {
       setGenSeconds(0);
       return;
     }
     const timer = window.setInterval(() => setGenSeconds((s) => s + 1), 1000);
-    return () => window.clearInterval(timer);
+    // Block global Escape handler in App.tsx from closing the modal while SSE streaming is active
+    const onKeyCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', onKeyCapture, true);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('keydown', onKeyCapture, true);
+    };
   }, [generating]);
 
   useEffect(() => {
@@ -230,6 +281,8 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
 
     const startedAt = Date.now();
     const modelUsed = aiCfg.model.trim() || (isMagpie ? 'auto/gemini-4-neon' : 'gpt-4o-mini');
+    let deltaReasoning = '';
+    let rawContentStream = '';
     let accReasoning = '';
     let accContent = '';
 
@@ -306,7 +359,6 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         const reader = res.body.getReader();
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
-        let inThinkTag = false;
 
         while (true) {
           const { done, value } = await reader.read();
@@ -326,31 +378,21 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
               if (!delta) continue;
               const rChunk: string = delta.reasoning_content ?? delta.reasoning ?? '';
               if (rChunk) {
-                accReasoning += rChunk;
+                deltaReasoning += rChunk;
+                accReasoning = deltaReasoning + splitThinkFromContent(rawContentStream).inlineReasoning;
                 setInferStage('reasoning');
                 setLiveReasoning(accReasoning);
               }
               const cChunk: string = delta.content ?? '';
               if (cChunk) {
-                // Separate inline <think>...</think> blocks if model emits them inside content
-                let seg = cChunk;
-                if (seg.includes('<think>')) {
-                  inThinkTag = true;
-                  seg = seg.replace('<think>', '');
-                }
-                if (inThinkTag && seg.includes('</think>')) {
-                  const [before, after] = seg.split('</think>');
-                  accReasoning += before;
-                  setLiveReasoning(accReasoning);
-                  inThinkTag = false;
-                  seg = after ?? '';
-                }
-                if (inThinkTag) {
-                  accReasoning += seg;
+                rawContentStream += cChunk;
+                const split = splitThinkFromContent(rawContentStream);
+                accReasoning = deltaReasoning + split.inlineReasoning;
+                accContent = split.visibleContent;
+                if (accReasoning) setLiveReasoning(accReasoning);
+                if (split.inThink && !accContent.trim()) {
                   setInferStage('reasoning');
-                  setLiveReasoning(accReasoning);
-                } else if (seg) {
-                  accContent += seg;
+                } else if (accContent) {
                   setInferStage('compiling');
                   setLiveContent(accContent);
                 }
@@ -363,8 +405,11 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
       } else {
         const data = await res.json();
         const msg = data?.choices?.[0]?.message;
-        accReasoning = msg?.reasoning_content ?? msg?.reasoning ?? '';
-        accContent = msg?.content ?? '';
+        deltaReasoning = msg?.reasoning_content ?? msg?.reasoning ?? '';
+        rawContentStream = msg?.content ?? '';
+        const split = splitThinkFromContent(rawContentStream);
+        accReasoning = deltaReasoning + split.inlineReasoning;
+        accContent = split.visibleContent;
         if (accReasoning) setLiveReasoning(accReasoning);
         setLiveContent(accContent);
       }
@@ -510,9 +555,11 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
       setError(parsed.error);
       return;
     }
-    createProject('blank', parsed.data);
+    const skill = AI_SKILLS.find((s) => s.id === entry.skillId);
+    const finalDoc = skill?.layoutHint === 'lr' ? applySmartLayout(parsed.data, 'lr') : parsed.data;
+    createProject('blank', finalDoc);
     onClose();
-    notify(`已从日志恢复画布：${parsed.data.title}`);
+    notify(`已从日志恢复画布：${finalDoc.title}`);
   };
 
   const inputCls =
