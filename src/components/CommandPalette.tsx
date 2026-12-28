@@ -81,6 +81,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setSceneIdx,
     navigateToNode,
     runAutoLayout,
+    optimizeEdgePorts,
     resetViewport,
     fitViewportToNodes,
     toggleZenMode,
@@ -335,6 +336,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
+        id: 'act:opt-edges',
+        title: '优化全部连线端口（最短几何路径）',
+        subtitle: '按节点当前相对位置自动重绑就近端口，消除绕路折线',
+        icon: <Wand2 size={13} />,
+        run: () => {
+          optimizeEdgePorts();
+          onClose();
+        },
+      },
+      {
+        id: 'act:png-transparent',
+        title: '导出透明背景高清 PNG',
+        subtitle: '去除深色背景底板，适合贴入浅色 PPT 或文档',
+        icon: <ImageIcon size={13} />,
+        run: () => {
+          onClose();
+          if (!stageRef.current) return;
+          const sc = doc.scenes[sceneIdx];
+          void exportStagePNG(stageRef.current, doc.title, sc?.label ?? 'scene', doc, sceneIdx, true)
+            .then(() => notify('已导出透明背景高清 PNG'))
+            .catch(() => notify('PNG 导出失败，请重试'));
+        },
+      },
+      {
         id: 'act:png',
         title: '导出完整高清 PNG',
         subtitle: '2x Retina 无裁剪全图高清截图',
@@ -404,6 +429,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     navigateToNode,
     setSceneIdx,
     runAutoLayout,
+    optimizeEdgePorts,
     resetViewport,
     fitViewportToNodes,
     toggleZenMode,

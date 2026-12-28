@@ -169,6 +169,24 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
   const [editingEdge, setEditingEdge] = useState<{ id: string; x: number; y: number } | null>(null);
   const [inlineEdgeLabel, setInlineEdgeLabel] = useState('');
   const [fileDragActive, setFileDragActive] = useState(false);
+  const [canvasBg, setCanvasBg] = useState<'dots' | 'grid' | 'solid'>(() => {
+    try {
+      const v = localStorage.getItem('flowpic_canvas_bg');
+      if (v === 'grid' || v === 'solid' || v === 'dots') return v;
+    } catch {
+      // ignore
+    }
+    return 'dots';
+  });
+
+  useEffect(() => {
+    const onBg = (e: Event) => {
+      const val = (e as CustomEvent<'dots' | 'grid' | 'solid'>).detail;
+      if (val === 'dots' || val === 'grid' || val === 'solid') setCanvasBg(val);
+    };
+    window.addEventListener('flowpic:bg-change', onBg);
+    return () => window.removeEventListener('flowpic:bg-change', onBg);
+  }, []);
   const [wireDraft, setWireDraft] = useState<WireDraft | null>(null);
   const [reconnectDraft, setReconnectDraft] = useState<ReconnectDraft | null>(null);
   const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null, spacings: [] });
@@ -789,14 +807,25 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     </div>
   );
 
-  // Seamless infinite dot-grid tied to panX, panY, zoom
+  // Seamless infinite background tied to panX, panY, zoom & canvasBg preference
   const dotSpacing = Math.max(10, 24 * zoom);
-  const gridStyle: React.CSSProperties = {
-    backgroundColor: '#09090b',
-    backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px)',
-    backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
-    backgroundPosition: `${panX}px ${panY}px`,
-  };
+  const gridStyle: React.CSSProperties =
+    canvasBg === 'solid'
+      ? { backgroundColor: '#09090b' }
+      : canvasBg === 'grid'
+        ? {
+            backgroundColor: '#09090b',
+            backgroundImage:
+              'linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px)',
+            backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
+            backgroundPosition: `${panX}px ${panY}px`,
+          }
+        : {
+            backgroundColor: '#09090b',
+            backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px)',
+            backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
+            backgroundPosition: `${panX}px ${panY}px`,
+          };
 
   return (
     <section

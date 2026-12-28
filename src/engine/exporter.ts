@@ -23,6 +23,19 @@ export function exportJSON(doc: FlowPicDocument) {
   downloadBlob(blob, `${slug(doc.title)}.flowpic.json`);
 }
 
+export function exportWorkspaceBackup(projects: { id: string; updatedAt: number; doc: FlowPicDocument }[]) {
+  const payload = {
+    format: 'flowpic-workspace',
+    version: '1.0',
+    exportedAt: new Date().toISOString(),
+    projects: projects.map((p) => ({ updatedAt: p.updatedAt, doc: p.doc })),
+  };
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+  downloadBlob(blob, `flowpic_workspace_${stamp}.flowpic-workspace.json`);
+}
+
 export function exportMermaidFile(doc: FlowPicDocument) {
   const code = exportToMermaid(doc);
   const blob = new Blob([code], { type: 'text/plain;charset=utf-8' });
@@ -67,10 +80,10 @@ function computeExportBounds(doc?: FlowPicDocument, sceneIdx = 0): { minX: numbe
   return { minX: x0, minY: y0, width, height };
 }
 
-function buildExportOptions(doc?: FlowPicDocument, sceneIdx = 0, pixelRatio = 2) {
+function buildExportOptions(doc?: FlowPicDocument, sceneIdx = 0, pixelRatio = 2, transparent = false) {
   const { minX, minY, width, height } = computeExportBounds(doc, sceneIdx);
   return {
-    backgroundColor: '#09090b',
+    ...(transparent ? {} : { backgroundColor: '#09090b' }),
     pixelRatio,
     cacheBust: true,
     width,
@@ -80,6 +93,7 @@ function buildExportOptions(doc?: FlowPicDocument, sceneIdx = 0, pixelRatio = 2)
       transformOrigin: 'top left',
       width: `${width}px`,
       height: `${height}px`,
+      ...(transparent ? { backgroundColor: 'transparent' } : {}),
     },
   };
 }
@@ -89,12 +103,14 @@ export async function exportStagePNG(
   title: string,
   sceneLabel: string,
   doc?: FlowPicDocument,
-  sceneIdx = 0
+  sceneIdx = 0,
+  transparent = false
 ) {
-  const dataUrl = await toPng(stageElement, buildExportOptions(doc, sceneIdx, 2));
+  const dataUrl = await toPng(stageElement, buildExportOptions(doc, sceneIdx, 2, transparent));
   const res = await fetch(dataUrl);
   const blob = await res.blob();
-  downloadBlob(blob, `${slug(title)}_${slug(sceneLabel)}.png`);
+  const suffix = transparent ? '_transparent.png' : '.png';
+  downloadBlob(blob, `${slug(title)}_${slug(sceneLabel)}${suffix}`);
 }
 
 export async function copyStagePNGToClipboard(

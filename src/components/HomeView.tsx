@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { PRESET_CATALOG, type PresetKey } from '../data/presets';
 import { getDefaultNodeSize, STAGE_H, STAGE_W } from '../engine/layout';
-import { exportJSON } from '../engine/exporter';
+import { exportJSON, exportWorkspaceBackup } from '../engine/exporter';
 import { parseMermaidToFlowPic } from '../engine/mermaid';
 import { parseFlowPicJSON, type FlowPicDocument } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
@@ -116,6 +116,7 @@ export const HomeView: React.FC = () => {
     projects,
     openProject,
     createProject,
+    importWorkspaceProjects,
     renameProject,
     duplicateProject,
     deleteProject,
@@ -150,6 +151,21 @@ export const HomeView: React.FC = () => {
     if (!file) return;
     try {
       const text = await file.text();
+      try {
+        const rawObj = JSON.parse(text) as { format?: string; projects?: { doc?: unknown }[] };
+        if (rawObj?.format === 'flowpic-workspace' && Array.isArray(rawObj.projects)) {
+          const validDocs = rawObj.projects
+            .map((item) => parseFlowPicJSON(JSON.stringify(item?.doc ?? {})))
+            .filter((r): r is { ok: true; data: FlowPicDocument } => r.ok)
+            .map((r) => r.data);
+          if (validDocs.length > 0) {
+            importWorkspaceProjects(validDocs);
+            return;
+          }
+        }
+      } catch {
+        // fall through
+      }
       const parsed = parseFlowPicJSON(text);
       if (!parsed.ok) {
         notify(parsed.error);
@@ -242,6 +258,18 @@ export const HomeView: React.FC = () => {
               className="w-52 rounded-lg border border-white/10 bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-white/30"
             />
           </div>
+
+          <button
+            type="button"
+            title="打包导出全部项目备份"
+            onClick={() => {
+              exportWorkspaceBackup(projects);
+              notify(`已导出全库备份（共 ${projects.length} 个项目）`);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+          >
+            <Download size={13} /> 导出全库备份
+          </button>
 
           <button
             type="button"

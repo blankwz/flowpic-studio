@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Copy, Download, FolderOpen, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { PRESET_CATALOG } from '../data/presets';
-import { exportJSON } from '../engine/exporter';
+import { exportJSON, exportWorkspaceBackup } from '../engine/exporter';
 import { parseMermaidToFlowPic } from '../engine/mermaid';
 import { parseFlowPicJSON } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
@@ -17,6 +17,7 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
     projects,
     activeProjectId,
     createProject,
+    importWorkspaceProjects,
     switchProject,
     duplicateProject,
     deleteProject,
@@ -50,6 +51,23 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
         createProject('blank', res.doc);
         onClose();
         return;
+      }
+      try {
+        const rawObj = JSON.parse(text) as { format?: string; projects?: { doc?: unknown }[] };
+        if (rawObj?.format === 'flowpic-workspace' && Array.isArray(rawObj.projects)) {
+          const validDocs = rawObj.projects
+            .map((item) => parseFlowPicJSON(JSON.stringify(item?.doc ?? {})))
+            .filter((r): r is { ok: true; data: ReturnType<typeof parseFlowPicJSON> extends { ok: true; data: infer D } ? D : never } => r.ok)
+            .map((r) => r.data);
+          if (validDocs.length === 0) {
+            notify('备份文件中未找到有效画布');
+            return;
+          }
+          importWorkspaceProjects(validDocs);
+          return;
+        }
+      } catch {
+        // fall through to single-doc parser
       }
       const parsed = parseFlowPicJSON(text);
       if (!parsed.ok) {
@@ -85,10 +103,21 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              title="将当前项目库全部画布打包导出为一个备份文件"
+              onClick={() => {
+                exportWorkspaceBackup(projects);
+                notify(`已导出全库备份（共 ${projects.length} 个项目）`);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/5 px-2 py-1 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+            >
+              <Download size={12} /> 全库备份
+            </button>
+            <button
+              type="button"
               onClick={() => fileRef.current?.click()}
               className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/5 px-2.5 py-1 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
-              <Upload size={12} /> 导入 JSON / MMD
+              <Upload size={12} /> 导入
             </button>
             <input ref={fileRef} type="file" accept=".json,.flowpic.json,.mmd,.mermaid" className="hidden" onChange={handleImportFile} />
             <button

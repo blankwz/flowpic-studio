@@ -55,6 +55,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
     setPlaying,
     togglePlay,
     runAutoLayout,
+    optimizeEdgePorts,
+    updateDocMeta,
     exitSubCanvas,
     undoDoc,
     redoDoc,
@@ -64,6 +66,39 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
   const [moreOpen, setMoreOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [canvasBg, setCanvasBg] = useState<'dots' | 'grid' | 'solid'>(() => {
+    try {
+      const v = localStorage.getItem('flowpic_canvas_bg');
+      if (v === 'grid' || v === 'solid' || v === 'dots') return v;
+    } catch {
+      // ignore
+    }
+    return 'dots';
+  });
+
+  const cycleCanvasBg = () => {
+    const order: ('dots' | 'grid' | 'solid')[] = ['dots', 'grid', 'solid'];
+    const next = order[(order.indexOf(canvasBg) + 1) % order.length];
+    setCanvasBg(next);
+    try {
+      localStorage.setItem('flowpic_canvas_bg', next);
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent('flowpic:bg-change', { detail: next }));
+    notify(`画布背景已切换为：${next === 'dots' ? '点阵' : next === 'grid' ? '细网格' : '纯黑'}`);
+  };
+
+  const commitTitleRename = () => {
+    const clean = titleDraft.trim();
+    if (clean && clean !== doc.title) {
+      updateDocMeta({ title: clean });
+      notify(`已重命名画布：${clean}`);
+    }
+    setEditingTitle(false);
+  };
   const exportRef = useRef<HTMLDivElement | null>(null);
   const moreRef = useRef<HTMLDivElement | null>(null);
   const recorderRef = useRef<{ stop: () => void } | null>(null);
@@ -110,13 +145,13 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
 
   const rootTitle = projects.find((p) => p.id === activeProjectId)?.doc.title ?? doc.title;
 
-  const handlePNG = async () => {
+  const handlePNG = async (transparent = false) => {
     setExportOpen(false);
     if (!stageRef.current) return;
     try {
       const sc = doc.scenes[sceneIdx];
-      await exportStagePNG(stageRef.current, doc.title, sc?.label ?? 'scene', doc, sceneIdx);
-      notify('已导出完整高清 PNG（自动防裁切）');
+      await exportStagePNG(stageRef.current, doc.title, sc?.label ?? 'scene', doc, sceneIdx, transparent);
+      notify(transparent ? '已导出透明背景高清 PNG' : '已导出完整高清 PNG（自动防裁切）');
     } catch {
       notify('PNG 导出失败，请重试');
     }
@@ -238,9 +273,30 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <div className="w-6 h-6 rounded-md bg-white text-[#09090b] flex items-center justify-center shrink-0">
               <FlowIcon name={doc.logo} size={14} />
             </div>
-            <span className="text-[13.5px] font-semibold tracking-tight text-zinc-100 whitespace-nowrap truncate">
-              {doc.title}
-            </span>
+            {editingTitle ? (
+              <input
+                autoFocus
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={commitTitleRename}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitTitleRename();
+                  if (e.key === 'Escape') setEditingTitle(false);
+                }}
+                className="w-48 rounded-md border border-sky-400 bg-[#121216] px-2 py-0.5 text-[13px] font-semibold text-white outline-none"
+              />
+            ) : (
+              <span
+                title="双击原地重命名当前画布"
+                onDoubleClick={() => {
+                  setTitleDraft(doc.title);
+                  setEditingTitle(true);
+                }}
+                className="text-[13.5px] font-semibold tracking-tight text-zinc-100 whitespace-nowrap truncate cursor-text hover:text-white"
+              >
+                {doc.title}
+              </span>
+            )}
             <span className="hidden xl:inline rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-mono text-zinc-500 shrink-0">
               v{__APP_VERSION__}
             </span>
@@ -322,8 +378,11 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
               <button type="button" onClick={handleCopyPNG} className="text-left px-3 py-1.5 rounded-lg text-xs text-sky-300 hover:bg-sky-500/15 cursor-pointer inline-flex items-center gap-2">
                 <Copy size={12} /> 复制高清 PNG 到剪贴板
               </button>
-              <button type="button" onClick={handlePNG} className={menuItemCls}>
+              <button type="button" onClick={() => void handlePNG(false)} className={menuItemCls}>
                 下载完整高清 PNG
+              </button>
+              <button type="button" onClick={() => void handlePNG(true)} className={menuItemCls}>
+                下载透明背景 PNG
               </button>
               <button type="button" onClick={handleSVG} className={menuItemCls}>
                 下载完整矢量 SVG
@@ -393,6 +452,9 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
                   >
                     <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> 仅排版选中区域 ({selectedNodeIds.length})</span>
                   </button>
+                  <button type="button" onClick={() => { setMoreOpen(false); optimizeEdgePorts(); }} className={menuItemCls}>
+                    <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> 优化全部连线端口</span>
+                  </button>
                   <div className="h-px bg-white/10 my-1" />
                   <button type="button" onClick={() => { setMoreOpen(false); undoDoc(); }} className={menuItemCls}>
                     <span className="inline-flex items-center gap-2"><Undo2 size={12} className="text-zinc-400" /> 撤销</span>
@@ -407,6 +469,9 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
               )}
               <button type="button" onClick={() => { setMoreOpen(false); toggleScenesEnabled(); }} className={menuItemCls}>
                 <span className="inline-flex items-center gap-2"><Clapperboard size={12} className="text-zinc-400" /> {scenesEnabled ? '关闭分镜（纯画图）' : '开启多镜演示模式'}</span>
+              </button>
+              <button type="button" onClick={() => { setMoreOpen(false); cycleCanvasBg(); }} className={menuItemCls}>
+                <span className="inline-flex items-center gap-2"><LayoutGrid size={12} className="text-zinc-400" /> 画布背景：{canvasBg === 'dots' ? '点阵' : canvasBg === 'grid' ? '细网格' : '纯黑'}</span>
               </button>
               <button type="button" onClick={() => { setMoreOpen(false); toggleZenMode(); }} className={menuItemCls}>
                 <span className="inline-flex items-center gap-2"><Minimize2 size={12} className="text-zinc-400" /> {zenMode ? '退出禅模式' : '禅模式纯净画布'}</span>

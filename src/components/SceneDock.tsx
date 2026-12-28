@@ -212,6 +212,9 @@ export const SceneDock: React.FC = () => {
           )}
           {mode === 'present' && (
             <div className="ml-1.5 pl-1.5 border-l border-white/10 inline-flex items-center gap-0.5 shrink-0">
+              <span className="px-1.5 text-[10.5px] font-mono text-zinc-400 tabular-nums">
+                {sceneIdx + 1}/{doc.scenes.length}
+              </span>
               <button
                 type="button"
                 title="上一镜 (←)"

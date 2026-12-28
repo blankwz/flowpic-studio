@@ -266,6 +266,7 @@ interface FlowState {
   openProject: (projectId: string) => void;
   renameProject: (projectId: string, title: string) => void;
   createProject: (presetKey: PresetKey, customDoc?: FlowPicDocument) => void;
+  importWorkspaceProjects: (docs: FlowPicDocument[]) => void;
   switchProject: (projectId: string) => void;
   duplicateProject: (projectId: string) => void;
   deleteProject: (projectId: string) => void;
@@ -304,6 +305,7 @@ interface FlowState {
   addEdge: (from: string, to: string, fromPort?: PortSide, toPort?: PortSide) => void;
   updateEdge: (id: string, patch: Partial<FlowEdge>) => void;
   reverseEdge: (id: string) => void;
+  optimizeEdgePorts: () => void;
   deleteEdge: (id: string) => void;
   addScene: () => void;
   duplicateScene: () => void;
@@ -1287,6 +1289,20 @@ export const useFlowStore = create<FlowState>()(
         get().notify(`已新建画布：${rawDoc.title}`);
       },
 
+      importWorkspaceProjects: (docs) => {
+        if (!docs.length) return;
+        const now = Date.now();
+        const incoming: ProjectEntry[] = docs.map((d, idx) => ({
+          id: `proj_${now}_${idx}`,
+          updatedAt: now - idx * 1000,
+          doc: applyAutoLayout(d, false),
+        }));
+        const nextProjects = [...incoming, ...get().projects];
+        persistProjects(nextProjects, get().activeProjectId);
+        set({ projects: nextProjects });
+        get().notify(`已从备份恢复 ${incoming.length} 个画布项目`);
+      },
+
       switchProject: (projectId) => {
         get().openProject(projectId);
         const target = get().projects.find((p) => p.id === projectId);
@@ -1859,6 +1875,46 @@ export const useFlowStore = create<FlowState>()(
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
         set({ projects: nextProjects, doc: next });
         get().notify(axis === 'w' ? `已统一宽度为 ${targetW}px` : axis === 'h' ? `已统一高度为 ${targetH}px` : `已统一尺寸为 ${targetW}×${targetH}`);
+      },
+
+      optimizeEdgePorts: () => {
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
+        if (doc.edges.length === 0) {
+          get().notify('当前画布暂无连线');
+          return;
+        }
+        const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
+        const scenesEnabled = doc.enableScenes !== false;
+        const effMap = new Map(doc.nodes.map((n) => [n.id, resolveEffectiveNode(n, scene, scenesEnabled)]));
+        const nextEdges = doc.edges.map((e) => {
+          const a = effMap.get(e.from);
+          const b = effMap.get(e.to);
+          if (!a || !b) return e;
+          const dx = b.x + b.w / 2 - (a.x + a.w / 2);
+          const dy = b.y + b.h / 2 - (a.y + a.h / 2);
+          let fromPort: PortSide;
+          let toPort: PortSide;
+          if (Math.abs(dy) >= Math.abs(dx)) {
+            fromPort = dy >= 0 ? 'bottom' : 'top';
+            toPort = dy >= 0 ? 'top' : 'bottom';
+          } else {
+            fromPort = dx >= 0 ? 'right' : 'left';
+            toPort = dx >= 0 ? 'left' : 'right';
+          }
+          return {
+            ...e,
+            fromPort,
+            toPort,
+            fromOffset: undefined,
+            toOffset: undefined,
+            labelX: undefined,
+            labelY: undefined,
+          };
+        });
+        const next: FlowPicDocument = { ...doc, edges: nextEdges };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
+        get().notify(`已按最短几何路径重绑 ${nextEdges.length} 条连线端口`);
       },
 
       updateNode: (id, patch) => {

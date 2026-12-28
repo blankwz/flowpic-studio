@@ -28,7 +28,7 @@ const (
 	healthPath  = "/__flowpic_health"
 	ssePath     = "/__flowpic_sse"
 	magpieProxy = "/__magpie/"
-	healthToken = "flowpic-studio-v1.9.0"
+	healthToken = "flowpic-studio-v2.2.0"
 )
 
 const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`
