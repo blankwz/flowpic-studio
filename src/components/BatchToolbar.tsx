@@ -13,6 +13,7 @@ import {
   EyeOff,
   Scissors,
   Sparkles,
+  SquareDashed,
   Trash2,
   Wand2,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ export const BatchToolbar: React.FC = () => {
     alignSelectedNodes,
     distributeSelectedNodes,
     packSelectedIntoSubCanvas,
+    wrapSelectedInGroup,
     copySelectedNodes,
     cutSelectedNodes,
     runAutoLayout,
@@ -56,6 +58,15 @@ export const BatchToolbar: React.FC = () => {
         className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-2.5 py-1 text-[11px] font-semibold hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
       >
         <Box size={12} /> 封装为子画布
+      </button>
+
+      <button
+        type="button"
+        title="为选中节点一键套上区域分组框 (Ctrl+G)"
+        onClick={() => wrapSelectedInGroup()}
+        className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2 py-1 text-[11px] text-zinc-100 hover:bg-white/15 cursor-pointer whitespace-nowrap"
+      >
+        <SquareDashed size={12} /> 套入分组框
       </button>
 
       <button type="button" title="复制选中节点 (Ctrl+C，可跨子画布粘贴)" onClick={copySelectedNodes} className={btnCls}>

@@ -49,6 +49,7 @@ export default function App() {
     copyNodeStyle,
     pasteNodeStyle,
     toggleLockSelectedNodes,
+    wrapSelectedInGroup,
     nudgeSelectedNodes,
     spawnConnectedNode,
     navigateConnectedNode,
@@ -180,6 +181,11 @@ export default function App() {
         if (k === 'a') {
           e.preventDefault();
           selectAllNodes();
+          return;
+        }
+        if (k === 'g') {
+          e.preventDefault();
+          wrapSelectedInGroup();
           return;
         }
       }
@@ -338,6 +344,7 @@ export default function App() {
     copyNodeStyle,
     pasteNodeStyle,
     toggleLockSelectedNodes,
+    wrapSelectedInGroup,
     nudgeSelectedNodes,
     spawnConnectedNode,
     navigateConnectedNode,

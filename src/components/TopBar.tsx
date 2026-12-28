@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Circle,
   Clapperboard,
+  Copy,
   Download,
   FolderOpen,
   Home,
@@ -24,7 +25,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
-import { exportJSON, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
+import { copyStagePNGToClipboard, exportJSON, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
 
 interface TopBarProps {
@@ -114,10 +115,21 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
     if (!stageRef.current) return;
     try {
       const sc = doc.scenes[sceneIdx];
-      await exportStagePNG(stageRef.current, doc.title, sc?.label ?? 'scene');
-      notify('已导出高清 PNG 截图');
+      await exportStagePNG(stageRef.current, doc.title, sc?.label ?? 'scene', doc, sceneIdx);
+      notify('已导出完整高清 PNG（自动防裁切）');
     } catch {
       notify('PNG 导出失败，请重试');
+    }
+  };
+
+  const handleCopyPNG = async () => {
+    setExportOpen(false);
+    if (!stageRef.current) return;
+    try {
+      await copyStagePNGToClipboard(stageRef.current, doc, sceneIdx);
+      notify('已复制高清 PNG 到剪贴板（可直接 Ctrl+V 粘贴）');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '复制 PNG 失败，请改用下载');
     }
   };
 
@@ -126,8 +138,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
     if (!stageRef.current) return;
     try {
       const sc = doc.scenes[sceneIdx];
-      await exportStageSVG(stageRef.current, doc.title, sc?.label ?? 'scene');
-      notify('已导出矢量 SVG 文件');
+      await exportStageSVG(stageRef.current, doc.title, sc?.label ?? 'scene', doc, sceneIdx);
+      notify('已导出完整矢量 SVG 文件');
     } catch {
       notify('SVG 导出失败，请重试');
     }
@@ -306,7 +318,17 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <span className="hidden sm:inline">导出</span>
           </button>
           {exportOpen && (
-            <div className="absolute right-0 mt-1.5 w-48 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5">
+            <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5">
+              <button type="button" onClick={handleCopyPNG} className="text-left px-3 py-1.5 rounded-lg text-xs text-sky-300 hover:bg-sky-500/15 cursor-pointer inline-flex items-center gap-2">
+                <Copy size={12} /> 复制高清 PNG 到剪贴板
+              </button>
+              <button type="button" onClick={handlePNG} className={menuItemCls}>
+                下载完整高清 PNG
+              </button>
+              <button type="button" onClick={handleSVG} className={menuItemCls}>
+                下载完整矢量 SVG
+              </button>
+              <div className="h-px bg-white/10 my-0.5" />
               <button type="button" onClick={handleRecordVideo} className="text-left px-3 py-1.5 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 cursor-pointer inline-flex items-center gap-2">
                 <Circle size={10} className="fill-rose-400 text-rose-400" /> 录制演示视频 (WebM)
               </button>
@@ -315,12 +337,6 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
               </button>
               <button type="button" onClick={() => { setExportOpen(false); exportJSON(doc); notify('已导出 .flowpic.json'); }} className={menuItemCls}>
                 FlowPic JSON 源码
-              </button>
-              <button type="button" onClick={handleSVG} className={menuItemCls}>
-                当前分镜矢量 SVG
-              </button>
-              <button type="button" onClick={handlePNG} className={menuItemCls}>
-                当前分镜高清 PNG
               </button>
             </div>
           )}

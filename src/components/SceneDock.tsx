@@ -1,11 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, Plus, Trash2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { FlowIcon } from './BrandIcons';
 
 export const SceneDock: React.FC = () => {
-  const { doc, sceneIdx, mode, zenMode, isPlaying, setSceneIdx, nextScene, addScene } = useFlowStore();
+  const {
+    doc,
+    sceneIdx,
+    mode,
+    zenMode,
+    isPlaying,
+    setSceneIdx,
+    nextScene,
+    addScene,
+    updateCurrentScene,
+    moveScene,
+    duplicateScene,
+    deleteScene,
+  } = useFlowStore();
   const [progress, setProgress] = useState(0);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [draftLabel, setDraftLabel] = useState('');
   const progressRef = useRef(0);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
@@ -14,6 +29,7 @@ export const SceneDock: React.FC = () => {
   useEffect(() => {
     progressRef.current = 0;
     setProgress(0);
+    setEditingIdx(null);
   }, [sceneIdx, doc]);
 
   useEffect(() => {
@@ -42,6 +58,13 @@ export const SceneDock: React.FC = () => {
 
   if (!scenesEnabled || zenMode) return null;
 
+  const commitRename = () => {
+    if (editingIdx !== null && draftLabel.trim()) {
+      updateCurrentScene({ label: draftLabel.trim() });
+    }
+    setEditingIdx(null);
+  };
+
   return (
     <div
       className={`fixed bottom-4 z-30 w-max max-w-[calc(100vw-24px)] -translate-x-1/2 transition-all duration-300 ${
@@ -52,20 +75,85 @@ export const SceneDock: React.FC = () => {
         <div className="flex items-center justify-center gap-0.5 flex-nowrap overflow-x-auto max-w-full no-scrollbar">
           {doc.scenes.map((sc, i) => {
             const active = i === sceneIdx;
+            const isRenaming = mode === 'edit' && editingIdx === i;
             return (
-              <button
+              <div
                 key={sc.id}
-                type="button"
-                onClick={() => setSceneIdx(i)}
-                className={`inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-white/12 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
+                className={`inline-flex items-center rounded-[7px] transition-colors ${
+                  active ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
                 }`}
               >
-                <FlowIcon name={sc.icon} size={13} />
-                <span>{sc.label}</span>
-              </button>
+                {isRenaming ? (
+                  <input
+                    autoFocus
+                    value={draftLabel}
+                    onChange={(e) => setDraftLabel(e.target.value)}
+                    onBlur={commitRename}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitRename();
+                      if (e.key === 'Escape') setEditingIdx(null);
+                    }}
+                    className="w-28 bg-zinc-900 border border-sky-400 rounded px-2 py-1 text-[11.5px] text-white outline-none mx-0.5"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    title={mode === 'edit' ? '单击切换分镜，双击原地改名' : sc.label}
+                    onClick={() => setSceneIdx(i)}
+                    onDoubleClick={() => {
+                      if (mode !== 'edit') return;
+                      setSceneIdx(i);
+                      setEditingIdx(i);
+                      setDraftLabel(sc.label);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+                  >
+                    <FlowIcon name={sc.icon} size={13} />
+                    <span>{sc.label}</span>
+                  </button>
+                )}
+
+                {mode === 'edit' && active && !isRenaming && (
+                  <div className="inline-flex items-center gap-0.5 pr-1.5 border-l border-white/10 pl-1">
+                    <button
+                      type="button"
+                      title="左移分镜"
+                      disabled={i === 0}
+                      onClick={(e) => { e.stopPropagation(); moveScene(-1); }}
+                      className="p-0.5 rounded text-zinc-400 hover:bg-white/12 hover:text-white disabled:opacity-25 cursor-pointer"
+                    >
+                      <ArrowLeft size={10} />
+                    </button>
+                    <button
+                      type="button"
+                      title="右移分镜"
+                      disabled={i === doc.scenes.length - 1}
+                      onClick={(e) => { e.stopPropagation(); moveScene(1); }}
+                      className="p-0.5 rounded text-zinc-400 hover:bg-white/12 hover:text-white disabled:opacity-25 cursor-pointer"
+                    >
+                      <ArrowRight size={10} />
+                    </button>
+                    <button
+                      type="button"
+                      title="复制分镜"
+                      onClick={(e) => { e.stopPropagation(); duplicateScene(); }}
+                      className="p-0.5 rounded text-zinc-400 hover:bg-white/12 hover:text-white cursor-pointer"
+                    >
+                      <Copy size={10} />
+                    </button>
+                    {doc.scenes.length > 1 && (
+                      <button
+                        type="button"
+                        title="删除分镜"
+                        onClick={(e) => { e.stopPropagation(); deleteScene(); }}
+                        className="p-0.5 rounded text-zinc-400 hover:bg-red-500/20 hover:text-red-300 cursor-pointer"
+                      >
+                        <Trash2 size={10} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             );
           })}
           {mode === 'edit' && (

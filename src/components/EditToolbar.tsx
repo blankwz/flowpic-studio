@@ -55,6 +55,11 @@ export const EditToolbar: React.FC = () => {
     }
   };
 
+  const startDragType = (e: React.DragEvent, type: string) => {
+    e.dataTransfer.setData('application/flowpic-node-type', type);
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+
   const btnCls =
     'flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.07] hover:text-white transition-colors cursor-pointer whitespace-nowrap';
   const kbdCls = 'text-[10px] text-zinc-500 font-mono bg-white/[0.05] px-1 rounded';
@@ -94,29 +99,29 @@ export const EditToolbar: React.FC = () => {
       </div>
 
       <div className="h-px bg-white/8 my-0.5" />
-      <div className="px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 uppercase tracking-wider">素材 (1-9)</div>
+      <div className="px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 tracking-wider">素材（点按或拖入画布）</div>
 
-      <button type="button" onClick={() => addNode('card')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'card')} onClick={() => addNode('card')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><PlusSquare size={13} /> 服务卡片</span>
         <span className={kbdCls}>1</span>
       </button>
-      <button type="button" onClick={() => addNode('decision')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'decision')} onClick={() => addNode('decision')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><Diamond size={13} /> 条件分支</span>
         <span className={kbdCls}>2</span>
       </button>
-      <button type="button" onClick={() => addNode('database')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'database')} onClick={() => addNode('database')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><Database size={13} /> 存储节点</span>
         <span className={kbdCls}>3</span>
       </button>
-      <button type="button" onClick={() => addNode('pill')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'pill')} onClick={() => addNode('pill')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><CircleDot size={13} /> 胶囊起止</span>
         <span className={kbdCls}>4</span>
       </button>
-      <button type="button" onClick={() => addNode('text')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'text')} onClick={() => addNode('text')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><Type size={13} /> 文字标题</span>
         <span className={kbdCls}>5</span>
       </button>
-      <button type="button" onClick={() => addNode('note')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'note')} onClick={() => addNode('note')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><StickyNote size={13} /> 说明批注</span>
         <span className={kbdCls}>6</span>
       </button>
@@ -124,15 +129,15 @@ export const EditToolbar: React.FC = () => {
         <span className="inline-flex items-center gap-1.5"><ImageIcon size={13} /> 插入图片</span>
         <span className={kbdCls}>7</span>
       </button>
-      <button type="button" onClick={() => addNode('group')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'group')} onClick={() => addNode('group')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><SquareDashed size={13} /> 区域分组</span>
         <span className={kbdCls}>8</span>
       </button>
-      <button type="button" onClick={() => addNode('grid-group')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'grid-group')} onClick={() => addNode('grid-group')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><LayoutGrid size={13} /> 网格容器</span>
         <span className={kbdCls}>9</span>
       </button>
-      <button type="button" onClick={() => addNode('subcanvas')} className={btnCls}>
+      <button type="button" draggable onDragStart={(e) => startDragType(e, 'subcanvas')} onClick={() => addNode('subcanvas')} className={btnCls}>
         <span className="inline-flex items-center gap-1.5"><Box size={13} /> 子画布盒</span>
         <span className={kbdCls}>0</span>
       </button>

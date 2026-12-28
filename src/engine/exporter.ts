@@ -1,5 +1,6 @@
-import { toPng, toSvg } from 'html-to-image';
+import { toBlob, toPng, toSvg } from 'html-to-image';
 import type { FlowPicDocument } from '../schema/flowpic';
+import { resolveEffectiveNode, STAGE_H, STAGE_W } from './layout';
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -21,22 +22,87 @@ export function exportJSON(doc: FlowPicDocument) {
   downloadBlob(blob, `${slug(doc.title)}.flowpic.json`);
 }
 
-export async function exportStagePNG(stageElement: HTMLElement, title: string, sceneLabel: string) {
-  const dataUrl = await toPng(stageElement, {
-    backgroundColor: '#09090b',
-    pixelRatio: 2,
-    cacheBust: true,
+function computeExportBounds(doc?: FlowPicDocument, sceneIdx = 0): { minX: number; minY: number; width: number; height: number } {
+  if (!doc || doc.nodes.length === 0) {
+    return { minX: 0, minY: 0, width: STAGE_W, height: STAGE_H };
+  }
+  const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
+  const scenesEnabled = doc.enableScenes !== false;
+  const visible = doc.nodes
+    .map((n) => resolveEffectiveNode(n, scene, scenesEnabled))
+    .filter((n) => n.vis !== 'hidden');
+  if (visible.length === 0) {
+    return { minX: 0, minY: 0, width: STAGE_W, height: STAGE_H };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  visible.forEach((n) => {
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + n.w);
+    maxY = Math.max(maxY, n.y + n.h);
   });
+  const pad = 56;
+  const x0 = Math.floor(minX - pad);
+  const y0 = Math.floor(minY - pad);
+  const width = Math.max(400, Math.ceil(maxX - minX + pad * 2));
+  const height = Math.max(260, Math.ceil(maxY - minY + pad * 2));
+  return { minX: x0, minY: y0, width, height };
+}
+
+function buildExportOptions(doc?: FlowPicDocument, sceneIdx = 0, pixelRatio = 2) {
+  const { minX, minY, width, height } = computeExportBounds(doc, sceneIdx);
+  return {
+    backgroundColor: '#09090b',
+    pixelRatio,
+    cacheBust: true,
+    width,
+    height,
+    style: {
+      transform: `translate(${-minX}px, ${-minY}px) scale(1)`,
+      transformOrigin: 'top left',
+      width: `${width}px`,
+      height: `${height}px`,
+    },
+  };
+}
+
+export async function exportStagePNG(
+  stageElement: HTMLElement,
+  title: string,
+  sceneLabel: string,
+  doc?: FlowPicDocument,
+  sceneIdx = 0
+) {
+  const dataUrl = await toPng(stageElement, buildExportOptions(doc, sceneIdx, 2));
   const res = await fetch(dataUrl);
   const blob = await res.blob();
   downloadBlob(blob, `${slug(title)}_${slug(sceneLabel)}.png`);
 }
 
-export async function exportStageSVG(stageElement: HTMLElement, title: string, sceneLabel: string) {
-  const dataUrl = await toSvg(stageElement, {
-    backgroundColor: '#09090b',
-    cacheBust: true,
-  });
+export async function copyStagePNGToClipboard(
+  stageElement: HTMLElement,
+  doc?: FlowPicDocument,
+  sceneIdx = 0
+) {
+  if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+    throw new Error('当前浏览器环境不支持图片剪贴板写入');
+  }
+  const blob = await toBlob(stageElement, buildExportOptions(doc, sceneIdx, 2));
+  if (!blob) throw new Error('生成 PNG 图像失败');
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+}
+
+export async function exportStageSVG(
+  stageElement: HTMLElement,
+  title: string,
+  sceneLabel: string,
+  doc?: FlowPicDocument,
+  sceneIdx = 0
+) {
+  const dataUrl = await toSvg(stageElement, buildExportOptions(doc, sceneIdx, 1));
   const commaIdx = dataUrl.indexOf(',');
   const raw = commaIdx >= 0 ? decodeURIComponent(dataUrl.slice(commaIdx + 1)) : dataUrl;
   const blob = new Blob([raw], { type: 'image/svg+xml;charset=utf-8' });

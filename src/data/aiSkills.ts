@@ -1,3 +1,5 @@
+import type { FlowPicDocument } from '../schema/flowpic';
+
 export interface AISkillPreset {
   id: string;
   name: string;
@@ -202,4 +204,28 @@ ${skill.rules.map((r, i) => `${i + 1}. ${r}`).join('\n')}
 }
 
 请直接输出最终完整 JSON，不要包含任何多余说明文字。`;
+}
+
+export function buildRefineUserPrompt(instruction: string, currentDoc: FlowPicDocument, skill: AISkillPreset): string {
+  // Strip verbose x/y/w/h coordinates to keep context compact so AI focuses on architecture edits
+  const compactDoc = {
+    title: currentDoc.title,
+    subtitle: currentDoc.subtitle,
+    enableScenes: currentDoc.enableScenes,
+    nodes: currentDoc.nodes.map(({ x: _x, y: _y, w: _w, h: _h, ...rest }) => rest),
+    edges: currentDoc.edges.map(({ labelX: _lx, labelY: _ly, ...rest }) => rest),
+    scenes: currentDoc.scenes,
+  };
+  return `请基于以下「当前已有 FlowPic v1.0 架构图 JSON」，严格按照用户的修改指令进行增量优化与重构（参考技能「${skill.name}」的视觉与组件规范）：
+
+【用户的修改指令】
+${instruction.trim() || '优化整体层次结构，增加分组域与可双击钻取的子画布模块盒，并完善分镜解说'}
+
+【当前画布 JSON】
+${JSON.stringify(compactDoc)}
+
+【增量修改规则】
+1. 保留原画布中未被要求删除的核心节点、ID 与连线语义；按用户要求新增/替换/拆分子画布（subcanvas + subDoc）、聚合网格矩阵（grid-group）、补充区域分组（group + parentId）或完善分镜（scenes）。
+2. 所有坐标 x/y/w/h 均可省略，引擎会自动执行复合分组排版与子画布递归排版。
+3. 严格输出一份完整合法的 FlowPic v1.0 JSON，不要任何额外解释文字或 emoji。`;
 }

@@ -281,6 +281,7 @@ interface FlowState {
   cycleNodeSpotlight: (nodeId: string) => void;
   autoGenerateScenes: () => void;
   fitGroupToChildren: (groupId: string) => void;
+  wrapSelectedInGroup: (title?: string) => void;
 
   // Document mutations
   setDoc: (next: FlowPicDocument, resetScene?: boolean) => void;
@@ -1548,6 +1549,67 @@ export const useFlowStore = create<FlowState>()(
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
         set({ projects: nextProjects, doc: nextDoc });
         get().notify(`已按内部 ${children.length} 个节点自动贴合分组框`);
+      },
+
+      wrapSelectedInGroup: (title) => {
+        const { doc, sceneIdx, selectedNodeIds, selectedType, selectedId, projects, activeProjectId, navPath } = get();
+        const rawIds =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : selectedType === 'node' && selectedId
+              ? [selectedId]
+              : [];
+        const idSet = new Set(rawIds);
+        const targets = doc.nodes.filter((n) => idSet.has(n.id) && n.type !== 'group');
+        if (targets.length === 0) {
+          get().notify('请先选中 1 个或多个非分组节点');
+          return;
+        }
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        targets.forEach((n) => {
+          const d = getDefaultNodeSize(n);
+          const x = n.x ?? 0, y = n.y ?? 0, w = n.w ?? d.w, h = n.h ?? d.h;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x + w);
+          maxY = Math.max(maxY, y + h);
+        });
+        const padX = 32;
+        const padTop = 42;
+        const padBottom = 26;
+        const groupId = nextId('group');
+        const targetSet = new Set(targets.map((t) => t.id));
+        const newGroup: FlowNode = {
+          id: groupId,
+          type: 'group',
+          title: title?.trim() || `功能域 (${targets.length})`,
+          icon: 'layers',
+          accent: 'neutral',
+          borderStyle: 'dashed',
+          x: Math.round((minX - padX) / 8) * 8,
+          y: Math.round((minY - padTop) / 8) * 8,
+          w: Math.max(220, Math.round((maxX - minX + padX * 2) / 8) * 8),
+          h: Math.max(130, Math.round((maxY - minY + padTop + padBottom) / 8) * 8),
+        };
+        const updatedNodes = [
+          newGroup,
+          ...doc.nodes.map((n) => (targetSet.has(n.id) ? { ...n, parentId: groupId } : n)),
+        ];
+        const scenes = doc.scenes.map((sc, i) => ({
+          ...sc,
+          states: { ...sc.states, [groupId]: i === sceneIdx ? ('context' as const) : ('context' as const) },
+        }));
+        const nextDoc: FlowPicDocument = { ...doc, nodes: updatedNodes, scenes };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({
+          projects: nextProjects,
+          doc: nextDoc,
+          selectedType: 'node',
+          selectedId: groupId,
+          selectedNodeIds: [groupId],
+          inspectorTab: 'element',
+        });
+        get().notify(`已将 ${targets.length} 个节点套入区域分组框`);
       },
 
       duplicateProject: (projectId) => {

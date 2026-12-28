@@ -4,7 +4,7 @@ import { ArrowUpRight, Hand, Image as ImageIcon, Lock, Maximize2, Minimize2, Min
 import { STAGE_H, STAGE_W, resolveEffectiveNode, resolveSceneCamera } from '../engine/layout';
 import { buildEdgePath, getPortCoord, type Point } from '../engine/router';
 import { useFlowStore } from '../store/useFlowStore';
-import type { BorderStyle, EffectiveNode, FlowEdge, NodeAccent, NodeStatus, PortSide } from '../schema/flowpic';
+import type { BorderStyle, EffectiveNode, FlowEdge, NodeAccent, NodeStatus, NodeType, PortSide } from '../schema/flowpic';
 import { FlowIcon } from './BrandIcons';
 import { ContextMenu, type ContextMenuTarget } from './ContextMenu';
 import { BatchToolbar } from './BatchToolbar';
@@ -138,6 +138,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     toggleSelectNode,
     setSelectedNodeIds,
     updateNode,
+    updateEdge,
+    addNodeAt,
     moveOrResizeNode,
     moveNodesBatch,
     addEdge,
@@ -159,6 +161,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [inlineTitle, setInlineTitle] = useState('');
   const [inlineSub, setInlineSub] = useState('');
+  const [editingEdge, setEditingEdge] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [inlineEdgeLabel, setInlineEdgeLabel] = useState('');
   const [wireDraft, setWireDraft] = useState<WireDraft | null>(null);
   const [reconnectDraft, setReconnectDraft] = useState<ReconnectDraft | null>(null);
   const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null, spacings: [] });
@@ -717,6 +721,12 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     setEditingNodeId(null);
   };
 
+  const commitInlineEdgeEdit = () => {
+    if (!editingEdge) return;
+    updateEdge(editingEdge.id, { label: inlineEdgeLabel.trim() || undefined });
+    setEditingEdge(null);
+  };
+
   const renderInlineInputs = (compact = false) => (
     <div className="flex flex-col gap-1 flex-1 min-w-0" onClick={(e) => e.stopPropagation()}>
       <input
@@ -767,10 +777,25 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
       }}
       onPointerDown={handleViewportPointerDown}
       onWheel={handleWheel}
+      onDragOver={(e) => {
+        if (mode === 'edit' && e.dataTransfer.types.includes('application/flowpic-node-type')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }
+      }}
+      onDrop={(e) => {
+        if (mode !== 'edit') return;
+        const type = e.dataTransfer.getData('application/flowpic-node-type') as NodeType;
+        if (!type) return;
+        e.preventDefault();
+        const pt = clientToStage(e.clientX, e.clientY);
+        addNodeAt(type, pt.x, pt.y);
+      }}
       onClick={() => {
         if (justFinishedDragRef.current) return;
         setContextMenu(null);
         if (editingNodeId) commitInlineEdit();
+        if (editingEdge) commitInlineEdgeEdit();
         if (mode === 'edit' && !isHandMode) select(null, null);
       }}
       onContextMenu={(e) => {
@@ -958,6 +983,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                       setContextMenu(null);
                       if (mode === 'edit') select('edge', edge.id);
                     }}
+                    onDoubleClick={(e) => {
+                      if (mode !== 'edit' || isHandMode) return;
+                      e.stopPropagation();
+                      select('edge', edge.id);
+                      setEditingEdge({ id: edge.id, x: lx, y: ly });
+                      setInlineEdgeLabel(edge.label ?? '');
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -974,13 +1006,27 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                   {!isDim && edge.pulse !== false && (
                     <circle id={`fp-edge-pulse-${idx}`} cx={p1.x} cy={p1.y} r={2.5} fill={pal.pulse} filter="url(#fpPulseGlow)" opacity={0.9} />
                   )}
-                  {edge.label && (
-                    <>
+                  {edge.label && editingEdge?.id !== edge.id && (
+                    <g
+                      className={isHandMode ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setContextMenu(null);
+                        if (mode === 'edit') select('edge', edge.id);
+                      }}
+                      onDoubleClick={(e) => {
+                        if (mode !== 'edit' || isHandMode) return;
+                        e.stopPropagation();
+                        select('edge', edge.id);
+                        setEditingEdge({ id: edge.id, x: lx, y: ly });
+                        setInlineEdgeLabel(edge.label ?? '');
+                      }}
+                    >
                       <rect x={lx - estW / 2} y={ly - 10} width={estW} height={20} rx={5} fill="rgba(9,9,11,0.88)" />
                       <text x={lx} y={ly} textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={500} fill={isFocus ? '#e4e4e7' : '#a1a1aa'}>
                         {edge.label}
                       </text>
-                    </>
+                    </g>
                   )}
                   {isSelected && mode === 'edit' && !isHandMode && !spotlightBrush && (
                     <>
@@ -1492,6 +1538,27 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                 </motion.div>
               );
             })}
+            {editingEdge && mode === 'edit' && (
+              <div
+                style={{ left: editingEdge.x, top: editingEdge.y, transform: 'translate(-50%, -50%)' }}
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute z-50"
+              >
+                <input
+                  autoFocus
+                  value={inlineEdgeLabel}
+                  onChange={(e) => setInlineEdgeLabel(e.target.value)}
+                  onBlur={commitInlineEdgeEdit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitInlineEdgeEdit();
+                    if (e.key === 'Escape') setEditingEdge(null);
+                  }}
+                  placeholder="输入连线标签..."
+                  className="w-36 rounded-md border border-sky-400 bg-[#09090b]/95 px-2 py-1 text-center text-[11px] font-medium text-white shadow-xl outline-none"
+                />
+              </div>
+            )}
           </div>
         </motion.div>
       </div>

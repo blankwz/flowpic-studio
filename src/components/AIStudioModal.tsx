@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { AI_SKILLS, buildSkillSystemPrompt, buildSkillUserPrompt } from '../data/aiSkills';
+import { AI_SKILLS, buildRefineUserPrompt, buildSkillSystemPrompt, buildSkillUserPrompt } from '../data/aiSkills';
 import { PRESET_CATALOG } from '../data/presets';
 import { appendAILog, clearAILogs, deleteAILog, loadAILogs, type AIGenLogEntry } from '../engine/aiLogs';
 import { applySmartLayout } from '../engine/layout';
@@ -98,6 +98,7 @@ function splitThinkFromContent(raw: string): { inlineReasoning: string; visibleC
 export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) => {
   const { doc, setDoc, createProject, notify } = useFlowStore();
   const [tab, setTab] = useState<ModalTab>('generate');
+  const [genMode, setGenMode] = useState<'create' | 'refine'>('create');
   const [topic, setTopic] = useState('OpenClaw 开源 AI Agent 平台架构图');
   const [extraNotes, setExtraNotes] = useState('');
   const [mermaidText, setMermaidText] = useState(SAMPLE_MERMAID);
@@ -258,7 +259,14 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
   if (!open) return null;
 
   const systemPrompt = buildSkillSystemPrompt(activeSkill);
-  const fullPrompt = buildSkillUserPrompt(topic, activeSkill, extraNotes);
+  const fullPrompt =
+    genMode === 'refine'
+      ? buildRefineUserPrompt(
+          extraNotes.trim() ? `${topic}\n补充要求：${extraNotes.trim()}` : topic,
+          doc,
+          activeSkill
+        )
+      : buildSkillUserPrompt(topic, activeSkill, extraNotes);
 
   const handleAbortGenerate = () => {
     abortRef.current?.abort();
@@ -446,12 +454,13 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         return;
       }
 
-      const finalDoc = activeSkill.layoutHint === 'lr' ? applySmartLayout(parsed.data, 'lr') : parsed.data;
+      const finalDoc =
+        genMode === 'create' && activeSkill.layoutHint === 'lr' ? applySmartLayout(parsed.data, 'lr') : parsed.data;
       const subCount = finalDoc.nodes.filter((n) => n.type === 'subcanvas' || Boolean(n.subDoc)).length;
       const updatedLogs = appendAILog({
         id: `log_${Date.now()}`,
         timestamp: Date.now(),
-        topic,
+        topic: genMode === 'refine' ? `[修改画布] ${topic}` : topic,
         extraNotes,
         skillId: activeSkill.id,
         skillName: activeSkill.name,
@@ -468,9 +477,15 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         rawOutput: accContent,
       });
       setLogs(updatedLogs);
-      createProject('blank', finalDoc);
-      onClose();
-      notify(`已通过「${activeSkill.name}」生成画布（${(durationMs / 1000).toFixed(1)}s，已记入对话日志）`);
+      if (genMode === 'refine') {
+        setDoc(finalDoc, false);
+        onClose();
+        notify(`已基于当前画布完成 AI 修改（${(durationMs / 1000).toFixed(1)}s，支持 Ctrl+Z 撤销）`);
+      } else {
+        createProject('blank', finalDoc);
+        onClose();
+        notify(`已通过「${activeSkill.name}」生成画布（${(durationMs / 1000).toFixed(1)}s，已记入对话日志）`);
+      }
     } catch (err) {
       const durationMs = Date.now() - startedAt;
       const isAborted = controller.signal.aborted;
@@ -941,9 +956,44 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
 
                 {renderSkillSelector()}
 
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <div className="inline-flex items-center rounded-lg border border-white/10 bg-[#09090b] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setGenMode('create')}
+                      className={`rounded-md px-2.5 py-1 transition-colors cursor-pointer ${
+                        genMode === 'create' ? 'bg-white text-[#09090b] font-semibold' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      新建画布
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGenMode('refine');
+                        if (AI_SKILLS.some((x) => x.sampleTopic === topic) || topic === 'OpenClaw 开源 AI Agent 平台架构图') {
+                          setTopic('增加一个可观测性监控分组（Prometheus + Grafana），并补齐错误告警连线');
+                        }
+                      }}
+                      className={`rounded-md px-2.5 py-1 transition-colors cursor-pointer ${
+                        genMode === 'refine' ? 'bg-white text-[#09090b] font-semibold' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      基于当前画布修改
+                    </button>
+                  </div>
+                  {genMode === 'refine' && (
+                    <span className="text-[11px] text-zinc-400 truncate">
+                      当前：{doc.title}（{doc.nodes.length} 节点 · 支持 Ctrl+Z 撤销）
+                    </span>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="sm:col-span-2 flex flex-col gap-1">
-                    <label className="text-xs text-zinc-400">画布主题（描述核心系统、业务流程或组件）</label>
+                    <label className="text-xs text-zinc-400">
+                      {genMode === 'refine' ? '修改指令（描述增删节点、分组、连线或配色调整）' : '画布主题（描述核心系统、业务流程或组件）'}
+                    </label>
                     <textarea rows={2} className={inputCls} value={topic} onChange={(e) => setTopic(e.target.value)} />
                   </div>
                   <div className="flex flex-col gap-1">
@@ -953,7 +1003,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
                       className={inputCls}
                       value={extraNotes}
                       onChange={(e) => setExtraNotes(e.target.value)}
-                      placeholder="如：增加子画布盒、突出本地安全域"
+                      placeholder={genMode === 'refine' ? '如：尽量保持原有节点位置不变' : '如：增加子画布盒、突出本地安全域'}
                     />
                   </div>
                 </div>
@@ -977,7 +1027,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
                       className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-4 py-2 text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
                     >
                       <Sparkles size={14} />
-                      <span>立即生成画布</span>
+                      <span>{genMode === 'refine' ? '应用 AI 修改到当前画布' : '立即生成画布'}</span>
                     </button>
                   </div>
                 </div>
