@@ -792,7 +792,14 @@ export const useFlowStore = create<FlowState>()(
               ? [selectedId]
               : [];
         if (ids.length === 0) return;
-        const idSet = new Set(ids);
+        const lockedIds = new Set(doc.nodes.filter((n) => n.locked).map((n) => n.id));
+        const unlocked = ids.filter((id) => !lockedIds.has(id));
+        if (unlocked.length === 0) {
+          get().notify('选中节点已锁定，请先按 Ctrl+Shift+L 解锁');
+          return;
+        }
+        const idSet = new Set(unlocked);
+        const skipped = ids.length - unlocked.length;
         const pickedNodes = doc.nodes.filter((n) => idSet.has(n.id));
         if (pickedNodes.length === 0) return;
         const pickedEdges = doc.edges.filter((e) => idSet.has(e.from) && idSet.has(e.to));
@@ -814,7 +821,11 @@ export const useFlowStore = create<FlowState>()(
             pasteCount: 0,
           },
         });
-        get().notify(`已剪切 ${pickedNodes.length} 个节点（切换画布后 Ctrl+V 粘贴）`);
+        get().notify(
+          skipped > 0
+            ? `已剪切 ${pickedNodes.length} 个节点（跳过 ${skipped} 个锁定节点）`
+            : `已剪切 ${pickedNodes.length} 个节点（切换画布后 Ctrl+V 粘贴）`
+        );
       },
 
       pasteClipboardNodes: (targetX, targetY) => {

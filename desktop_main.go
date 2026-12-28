@@ -28,7 +28,7 @@ const (
 	healthPath  = "/__flowpic_health"
 	ssePath     = "/__flowpic_sse"
 	magpieProxy = "/__magpie/"
-	healthToken = "flowpic-studio-v1.3.0"
+	healthToken = "flowpic-studio-v1.3.1"
 )
 
 const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`
@@ -165,6 +165,12 @@ func handleMagpieProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	trimmedPath := "/" + strings.TrimPrefix(r.URL.Path, magpieProxy)
+	allowed := (trimmedPath == "/v1/models" && r.Method == http.MethodGet) ||
+		(trimmedPath == "/v1/chat/completions" && r.Method == http.MethodPost)
+	if !allowed {
+		http.Error(w, "magpie proxy path or method not allowed", http.StatusForbidden)
+		return
+	}
 	proxy := httputil.NewSingleHostReverseProxy(parsed)
 	origDirector := proxy.Director
 	proxy.Director = func(req *http.Request) {

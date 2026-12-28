@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Cpu, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import { AI_SKILLS, buildSkillSystemPrompt, buildSkillUserPrompt } from '../data/aiSkills';
 import { PRESET_CATALOG } from '../data/presets';
+import { applySmartLayout } from '../engine/layout';
 import { parseMermaidToFlowPic } from '../engine/mermaid';
 import { parseFlowPicJSON } from '../schema/flowpic';
 import { loadAIConfig, saveAIConfig, useFlowStore, type AIConfig } from '../store/useFlowStore';
@@ -109,11 +110,16 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
     if (open) {
       setJsonText(JSON.stringify(doc, null, 2));
       setError(null);
-      if (aiCfg.provider === 'magpie') {
-        void fetchMagpieModels(aiCfg.magpieUrl);
-      }
     }
-  }, [open, doc, aiCfg.provider, aiCfg.magpieUrl, fetchMagpieModels]);
+  }, [open, doc]);
+
+  useEffect(() => {
+    if (open && aiCfg.provider === 'magpie') {
+      void fetchMagpieModels(aiCfg.magpieUrl);
+    }
+    // Intentionally only auto-probe on modal open or provider switch, not per keystroke in magpieUrl
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, aiCfg.provider, fetchMagpieModels]);
 
   const groupedModels = useMemo(() => {
     const q = modelFilter.trim().toLowerCase();
@@ -192,7 +198,8 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         setError(parsed.error);
         return;
       }
-      createProject('blank', parsed.data);
+      const finalDoc = activeSkill.layoutHint === 'lr' ? applySmartLayout(parsed.data, 'lr') : parsed.data;
+      createProject('blank', finalDoc);
       onClose();
       notify(`已通过「${activeSkill.name}」生成画布并完成排版`);
     } catch (err) {
@@ -374,6 +381,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
                         className={inputCls}
                         value={aiCfg.magpieUrl}
                         onChange={(e) => updateCfg({ magpieUrl: e.target.value })}
+                        onBlur={() => void fetchMagpieModels(aiCfg.magpieUrl)}
                         placeholder="http://127.0.0.1:3425"
                       />
                     </div>

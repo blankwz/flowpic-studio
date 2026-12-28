@@ -66,6 +66,7 @@ interface WireDraft {
   startPt: Point;
   curPt: Point;
   hoverTargetId: string | null;
+  hoverTargetPort: PortSide;
 }
 
 interface ReconnectDraft {
@@ -75,7 +76,15 @@ interface ReconnectDraft {
   anchorPort: PortSide;
   curPt: Point;
   hoverTargetId: string | null;
+  hoverTargetPort: PortSide;
 }
+
+const OPPOSITE_PORT: Record<PortSide, PortSide> = {
+  top: 'bottom',
+  bottom: 'top',
+  left: 'right',
+  right: 'left',
+};
 
 interface SpacingRuler {
   x1: number;
@@ -418,12 +427,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     setContextMenu(null);
 
     const startPt = getPortCoord(node, port, 0.5);
-    setWireDraft({ fromId: node.id, fromPort: port, startPt, curPt: startPt, hoverTargetId: null });
+    setWireDraft({ fromId: node.id, fromPort: port, startPt, curPt: startPt, hoverTargetId: null, hoverTargetPort: OPPOSITE_PORT[port] });
 
     const onMove = (ev: PointerEvent) => {
       const curPt = clientToStage(ev.clientX, ev.clientY);
       const target = findMagneticTarget(curPt, node.id);
-      setWireDraft({ fromId: node.id, fromPort: port, startPt, curPt, hoverTargetId: target?.id ?? null });
+      const targetPort = target ? pickNearestPort(target, curPt) : OPPOSITE_PORT[port];
+      setWireDraft({ fromId: node.id, fromPort: port, startPt, curPt, hoverTargetId: target?.id ?? null, hoverTargetPort: targetPort });
     };
 
     const onUp = (ev: PointerEvent) => {
@@ -460,12 +470,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
 
     const excludeId = end === 'from' ? edge.to : edge.from;
     const initPt = clientToStage(e.clientX, e.clientY);
-    setReconnectDraft({ edgeId: edge.id, end, anchorPt, anchorPort, curPt: initPt, hoverTargetId: null });
+    setReconnectDraft({ edgeId: edge.id, end, anchorPt, anchorPort, curPt: initPt, hoverTargetId: null, hoverTargetPort: OPPOSITE_PORT[anchorPort] });
 
     const onMove = (ev: PointerEvent) => {
       const curPt = clientToStage(ev.clientX, ev.clientY);
       const target = findMagneticTarget(curPt, excludeId);
-      setReconnectDraft({ edgeId: edge.id, end, anchorPt, anchorPort, curPt, hoverTargetId: target?.id ?? null });
+      const targetPort = target ? pickNearestPort(target, curPt) : OPPOSITE_PORT[anchorPort];
+      setReconnectDraft({ edgeId: edge.id, end, anchorPt, anchorPort, curPt, hoverTargetId: target?.id ?? null, hoverTargetPort: targetPort });
     };
 
     const onUp = (ev: PointerEvent) => {
@@ -557,6 +568,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
         moved = true;
         if (isAltClone) {
           const clonedIds = cloneNodesAtOffsets(activeIds, 0, 0);
+          // Pause zundo right after the clone snapshot so cloning + dragging collapses into 1 Undo step
+          if (!pausedHistory) {
+            useFlowStore.temporal.getState().pause();
+            pausedHistory = true;
+          }
           if (clonedIds.length === activeIds.length) {
             const nextRects = new Map<string, { x: number; y: number; w: number; h: number }>();
             clonedIds.forEach((cid, i) => {
@@ -996,7 +1012,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
 
             {wireDraft && (
               <g>
-                <path d={buildEdgePath(wireDraft.startPt, wireDraft.curPt, wireDraft.fromPort, 'top', 'orthogonal')} fill="none" stroke="#7dd3fc" strokeWidth={1.6} strokeDasharray="5 4" />
+                <path d={buildEdgePath(wireDraft.startPt, wireDraft.curPt, wireDraft.fromPort, wireDraft.hoverTargetPort, 'orthogonal')} fill="none" stroke="#7dd3fc" strokeWidth={1.6} strokeDasharray="5 4" />
                 <circle cx={wireDraft.curPt.x} cy={wireDraft.curPt.y} r={3.5} fill="#7dd3fc" />
               </g>
             )}
@@ -1006,8 +1022,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                 <path
                   d={
                     reconnectDraft.end === 'to'
-                      ? buildEdgePath(reconnectDraft.anchorPt, reconnectDraft.curPt, reconnectDraft.anchorPort, 'top', 'orthogonal')
-                      : buildEdgePath(reconnectDraft.curPt, reconnectDraft.anchorPt, 'bottom', reconnectDraft.anchorPort, 'orthogonal')
+                      ? buildEdgePath(reconnectDraft.anchorPt, reconnectDraft.curPt, reconnectDraft.anchorPort, reconnectDraft.hoverTargetPort, 'orthogonal')
+                      : buildEdgePath(reconnectDraft.curPt, reconnectDraft.anchorPt, reconnectDraft.hoverTargetPort, reconnectDraft.anchorPort, 'orthogonal')
                   }
                   fill="none"
                   stroke="#7dd3fc"

@@ -63,8 +63,31 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
   const [moreOpen, setMoreOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const exportRef = useRef<HTMLDivElement | null>(null);
+  const moreRef = useRef<HTMLDivElement | null>(null);
   const recorderRef = useRef<{ stop: () => void } | null>(null);
   const scenesEnabled = doc.enableScenes !== false;
+
+  useEffect(() => {
+    if (!exportOpen && !moreOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (exportOpen && exportRef.current && !exportRef.current.contains(target)) setExportOpen(false);
+      if (moreOpen && moreRef.current && !moreRef.current.contains(target)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExportOpen(false);
+        setMoreOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [exportOpen, moreOpen]);
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -270,7 +293,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
           <span>AI 建图</span>
         </button>
 
-        <div className="relative">
+        <div ref={exportRef} className="relative">
           <button
             type="button"
             onClick={() => {
@@ -283,7 +306,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <span className="hidden sm:inline">导出</span>
           </button>
           {exportOpen && (
-            <div onMouseLeave={() => setExportOpen(false)} className="absolute right-0 mt-1.5 w-48 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5">
+            <div className="absolute right-0 mt-1.5 w-48 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5">
               <button type="button" onClick={handleRecordVideo} className="text-left px-3 py-1.5 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 cursor-pointer inline-flex items-center gap-2">
                 <Circle size={10} className="fill-rose-400 text-rose-400" /> 录制演示视频 (WebM)
               </button>
@@ -303,7 +326,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
           )}
         </div>
 
-        <div className="relative">
+        <div ref={moreRef} className="relative">
           <button
             type="button"
             title="更多画布工具（排版 / 撤销 / 搜索 / 分镜开关 / 快捷键）"
@@ -318,7 +341,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <MoreHorizontal size={15} />
           </button>
           {moreOpen && (
-            <div onMouseLeave={() => setMoreOpen(false)} className="absolute right-0 mt-1.5 w-56 rounded-xl border border-white/15 bg-[#141418] p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+            <div className="absolute right-0 mt-1.5 w-56 rounded-xl border border-white/15 bg-[#141418] p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
               {mode === 'edit' && (
                 <>
                   <div className="px-2.5 py-0.5 text-[10px] font-medium text-zinc-500">智能排版</div>
