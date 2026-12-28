@@ -25,7 +25,7 @@ const (
 	defaultPort = 17389
 	healthPath  = "/__flowpic_health"
 	ssePath     = "/__flowpic_sse"
-	healthToken = "flowpic-studio-ok"
+	healthToken = "flowpic-studio-v1.1.0"
 )
 
 const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`
@@ -162,6 +162,10 @@ func buildHandler(tracker *lifecycleTracker) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/favicon.ico":
+			w.WriteHeader(http.StatusNoContent)
+			return
+
 		case healthPath:
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")

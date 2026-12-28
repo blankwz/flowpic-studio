@@ -1072,7 +1072,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                   )}
 
                   {/* Port Handles */}
-                  {mode === 'edit' && !isHandMode && !isInlineEditing && node.type !== 'group' && node.type !== 'text' && (
+                  {mode === 'edit' && !isHandMode && !spotlightBrush && !isInlineEditing && node.type !== 'group' && node.type !== 'text' && (
                     <>
                       {([
                         ['top', 'left-1/2 -top-1.5 -translate-x-1/2'],
@@ -1092,7 +1092,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                   )}
 
                   {/* Resize Handle */}
-                  {mode === 'edit' && !isHandMode && isSelected && selectedNodeIds.length <= 1 && !isInlineEditing && (
+                  {mode === 'edit' && !isHandMode && !spotlightBrush && isSelected && selectedNodeIds.length <= 1 && !isInlineEditing && (
                     <div
                       onPointerDown={(e) => startNodeInteraction(e, node, true)}
                       onClick={(e) => e.stopPropagation()}

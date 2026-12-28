@@ -478,12 +478,15 @@ export const useFlowStore = create<FlowState>()(
         const stored = await loadProjectsFromIDB();
         if (stored && stored.projects.length > 0) {
           const active = stored.projects.find((p) => p.id === stored.activeId) ?? stored.projects[0];
+          const scenesOn = active.doc.enableScenes !== false;
           set({
             projects: stored.projects,
             activeProjectId: active.id,
             navPath: [],
             doc: active.doc,
             sceneIdx: 0,
+            mode: scenesOn ? 'present' : 'edit',
+            isPlaying: scenesOn,
           });
           useFlowStore.temporal.getState().clear();
         } else {
@@ -1101,7 +1104,7 @@ export const useFlowStore = create<FlowState>()(
         } else if (type === 'subcanvas') {
           const w = 276, h = 74;
           const title = '新子画布模块';
-          node = { id, type: 'subcanvas', title, subtitle: '1 节点 · 双击进入子画布', icon: 'box', accent: 'neutral', borderStyle: 'double', status: 'none', badge: '1 项', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h, subDoc: createStarterSubDoc(title) };
+          node = { id, type: 'subcanvas', title, subtitle: '1 节点 · 双击进入子画布', icon: 'box', accent: 'neutral', borderStyle: 'double', status: 'none', badge: '1 项', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h, subDoc: createStarterSubDoc(title, get().doc.enableScenes) };
         } else {
           const w = 272, h = 64;
           node = { id, type: 'card', title: '新节点 Node', subtitle: '双击可直接改字', icon: 'server', accent: 'neutral', borderStyle: 'solid', status: 'none', badge: 'Service', x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
@@ -1120,7 +1123,7 @@ export const useFlowStore = create<FlowState>()(
 
       addImageNode: (imageUrl, title = '图片节点', cx, cy) => {
         const { panX, panY, zoom, doc, sceneIdx, projects, activeProjectId, navPath } = get();
-        const id = `img_${Date.now()}`;
+        const id = nextId('img');
         const w = 300, h = 190;
         const x = Math.round(((cx ?? (640 - panX / zoom)) - w / 2) / 8) * 8;
         const y = Math.round(((cy ?? (280 - panY / zoom)) - h / 2) / 8) * 8;
@@ -1153,7 +1156,7 @@ export const useFlowStore = create<FlowState>()(
         const { doc, projects, activeProjectId, navPath } = get();
         const orig = doc.nodes.find((n) => n.id === id);
         if (!orig) return;
-        const newId = `node_${Date.now()}`;
+        const newId = nextId('node');
         const copy: FlowNode = {
           ...JSON.parse(JSON.stringify(orig)),
           id: newId,

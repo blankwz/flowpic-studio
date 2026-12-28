@@ -1,5 +1,5 @@
 import type { FlowEdge, FlowNode, FlowPicDocument, NodeType } from '../schema/flowpic';
-import { applyAutoLayout } from './layout';
+import { applySmartLayout } from './layout';
 
 interface ParsedToken {
   id: string;
@@ -197,5 +197,5 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
     scenes,
   };
 
-  return { ok: true, doc: applyAutoLayout(rawDoc, true) };
+  return { ok: true, doc: applySmartLayout(rawDoc, isHorizontal ? 'lr' : 'tb') };
 }
