@@ -214,6 +214,15 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
 
   const renderedEdges = useMemo(() => {
     const allEdges: FlowEdge[] = scenesEnabled ? [...doc.edges, ...(scene.extraEdges ?? [])] : doc.edges;
+    // Detect parallel / bidirectional edges between the same pair of nodes so ports & labels don't overlap
+    const pairGroups = new Map<string, number[]>();
+    allEdges.forEach((edge, idx) => {
+      const pairKey = [edge.from, edge.to].sort().join('::');
+      const list = pairGroups.get(pairKey) ?? [];
+      list.push(idx);
+      pairGroups.set(pairKey, list);
+    });
+
     return allEdges
       .map((edge, idx) => {
         const nFrom = effMap.get(edge.from);
@@ -221,16 +230,34 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
         if (!nFrom || !nTo || nFrom.vis === 'hidden' || nTo.vis === 'hidden') return null;
         const isDim = nFrom.vis === 'dim' || nTo.vis === 'dim';
         const isFocus = (nFrom.vis === 'focus' || nTo.vis === 'focus') && !isDim;
-        const p1 = getPortCoord(nFrom, edge.fromPort ?? 'bottom', edge.fromOffset ?? 0.5);
-        const p2 = getPortCoord(nTo, edge.toPort ?? 'top', edge.toOffset ?? 0.5);
+
+        const pairKey = [edge.from, edge.to].sort().join('::');
+        const siblings = pairGroups.get(pairKey) ?? [idx];
+        const slot = siblings.indexOf(idx);
+        const count = siblings.length;
+        const step = count === 2 ? 0.3 : 0.22;
+        const autoOffset = count > 1 ? Math.max(0.2, Math.min(0.8, 0.5 + (slot - (count - 1) / 2) * step)) : 0.5;
+        const fromOff = typeof edge.fromOffset === 'number' ? edge.fromOffset : autoOffset;
+        const toOff = typeof edge.toOffset === 'number' ? edge.toOffset : autoOffset;
+
+        const p1 = getPortCoord(nFrom, edge.fromPort ?? 'bottom', fromOff);
+        const p2 = getPortCoord(nTo, edge.toPort ?? 'top', toOff);
         const d = buildEdgePath(p1, p2, edge.fromPort ?? 'bottom', edge.toPort ?? 'top', edge.curve ?? 'orthogonal');
         const hasOverrides = Boolean(scene.overrides && Object.keys(scene.overrides).length > 0);
-        const lx = typeof edge.labelX === 'number' && !hasOverrides ? edge.labelX : (p1.x + p2.x) / 2;
-        const ly = typeof edge.labelY === 'number' && !hasOverrides ? edge.labelY : (p1.y + p2.y) / 2;
+        const labelNudge = count > 1 ? (slot - (count - 1) / 2) * 18 : 0;
+        const isMostlyHoriz = Math.abs(p2.x - p1.x) >= Math.abs(p2.y - p1.y);
+        const lx =
+          typeof edge.labelX === 'number' && !hasOverrides
+            ? edge.labelX
+            : (p1.x + p2.x) / 2 + (isMostlyHoriz ? 0 : labelNudge);
+        const ly =
+          typeof edge.labelY === 'number' && !hasOverrides
+            ? edge.labelY
+            : (p1.y + p2.y) / 2 + (isMostlyHoriz ? labelNudge : 0);
         return { edge, idx, p1, p2, d, lx, ly, isDim, isFocus };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [doc.edges, scene, effMap]);
+  }, [doc.edges, scene, effMap, scenesEnabled]);
 
   useEffect(() => {
     let rafId = 0;
@@ -1618,6 +1645,36 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
 
       {/* Infinite Canvas Minimap */}
       <Minimap />
+
+      {/* Bottom-Left Compact Status Pill (Edit mode) */}
+      {mode === 'edit' && !zenMode && (() => {
+        const singleNode = selectedNodeIds.length <= 1 && selectedType === 'node' && selectedId ? effMap.get(selectedId) : null;
+        return (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute left-4 bottom-4 z-30 hidden sm:inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#121216]/90 px-2.5 py-1.5 backdrop-blur-md text-[11px] text-zinc-400 shadow-lg tabular-nums"
+          >
+            <span>{doc.nodes.length} 节点</span>
+            <span className="text-zinc-600">·</span>
+            <span>{doc.edges.length} 连线</span>
+            {selectedNodeIds.length > 1 && (
+              <>
+                <span className="text-zinc-600">·</span>
+                <span className="text-sky-300">已选 {selectedNodeIds.length} 项</span>
+              </>
+            )}
+            {singleNode && (
+              <>
+                <span className="text-zinc-600">·</span>
+                <span className="text-zinc-300 font-mono">
+                  {Math.round(singleNode.x)}, {Math.round(singleNode.y)} · {Math.round(singleNode.w)}×{Math.round(singleNode.h)}
+                </span>
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Bottom-Right Infinite Canvas Zoom & Hand/Select HUD */}
       <div

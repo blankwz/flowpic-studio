@@ -113,7 +113,11 @@ export const Inspector: React.FC = () => {
     fitGroupToChildren,
     updateDocMeta,
     updateNode,
+    updateSelectedNodes,
+    toggleLockSelectedNodes,
+    wrapSelectedInGroup,
     deleteNode,
+    deleteSelectedNodes,
     enterSubCanvas,
     unpackSubCanvas,
     updateEdge,
@@ -419,7 +423,99 @@ export const Inspector: React.FC = () => {
           );
         })()}
 
-        {inspectorTab === 'element' && selectedNode && (
+        {inspectorTab === 'element' && selectedNodeIds.length > 1 && (
+          <div className="flex flex-col gap-3">
+            <div className="rounded-xl border border-sky-400/25 bg-sky-500/8 p-3">
+              <div className="text-xs font-semibold text-sky-200">批量编辑已选 {selectedNodeIds.length} 个节点</div>
+              <div className="text-[10.5px] text-zinc-400 mt-0.5">以下样式修改将一次应用到全部选中节点，支持 Ctrl+Z 整体撤销。</div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className={labelCls}>统一主题配色</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {ACCENT_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.key}
+                    type="button"
+                    onClick={() => {
+                      updateSelectedNodes({ accent: sw.key });
+                      notify(`已批量设为「${sw.label}」`);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0b0b0e] px-2 py-1.5 text-[11px] text-zinc-200 hover:border-white/35 hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <span className={`w-2 h-2 rounded-full ${sw.dot}`} />
+                    <span>{sw.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className={labelCls}>统一边框风格</label>
+              <div className="grid grid-cols-5 gap-1">
+                {BORDER_STYLES.map((bs) => (
+                  <button
+                    key={bs.key}
+                    type="button"
+                    onClick={() => {
+                      updateSelectedNodes({ borderStyle: bs.key });
+                      notify(`已批量设为「${bs.label}」边框`);
+                    }}
+                    className="rounded-lg border border-white/10 bg-[#0b0b0e] py-1.5 text-[11px] text-zinc-300 hover:border-white/35 hover:text-white cursor-pointer"
+                  >
+                    {bs.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className={labelCls}>统一状态圆点</label>
+              <div className="grid grid-cols-5 gap-1">
+                {NODE_STATUSES.map((st) => (
+                  <button
+                    key={st.key}
+                    type="button"
+                    onClick={() => {
+                      updateSelectedNodes({ status: st.key });
+                      notify(`已批量更新状态为「${st.label}」`);
+                    }}
+                    className="rounded-lg border border-white/10 bg-[#0b0b0e] py-1.5 text-[11px] text-zinc-300 hover:border-white/35 hover:text-white cursor-pointer"
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="h-px bg-white/10 my-0.5" />
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => wrapSelectedInGroup()}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] py-1.5 text-xs text-zinc-100 hover:bg-white/12 cursor-pointer"
+              >
+                <SquareDashed size={12} /> 套入分组框
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleLockSelectedNodes()}
+                className="rounded-lg border border-white/12 bg-white/[0.04] py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                锁定 / 解锁
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => deleteSelectedNodes()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-1.5 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer"
+            >
+              <Trash2 size={12} /> 批量删除已选节点
+            </button>
+          </div>
+        )}
+
+        {inspectorTab === 'element' && selectedNode && selectedNodeIds.length <= 1 && (
           <>
             {selectedNode.type === 'group' && (
               <button

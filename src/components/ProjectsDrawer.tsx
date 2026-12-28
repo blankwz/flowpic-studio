@@ -1,6 +1,8 @@
-import React, { useRef } from 'react';
-import { Copy, FolderOpen, Plus, Trash2, Upload, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Copy, Download, FolderOpen, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { PRESET_CATALOG } from '../data/presets';
+import { exportJSON } from '../engine/exporter';
+import { parseMermaidToFlowPic } from '../engine/mermaid';
 import { parseFlowPicJSON } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
 import { FlowIcon } from './BrandIcons';
@@ -21,6 +23,15 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
     notify,
   } = useFlowStore();
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [query, setQuery] = useState('');
+
+  const filteredProjects = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) => p.doc.title.toLowerCase().includes(q) || (p.doc.subtitle ?? '').toLowerCase().includes(q)
+    );
+  }, [projects, query]);
 
   if (!open) return null;
 
@@ -29,6 +40,17 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
     if (!file) return;
     try {
       const text = await file.text();
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.mmd') || lower.endsWith('.mermaid')) {
+        const res = parseMermaidToFlowPic(text, file.name.replace(/\.[^.]+$/, '') || 'Mermaid Diagram');
+        if (!res.ok) {
+          notify(res.error);
+          return;
+        }
+        createProject('blank', res.doc);
+        onClose();
+        return;
+      }
       const parsed = parseFlowPicJSON(text);
       if (!parsed.ok) {
         notify(parsed.error);
@@ -66,9 +88,9 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
               onClick={() => fileRef.current?.click()}
               className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/5 px-2.5 py-1 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
-              <Upload size={12} /> 导入 JSON
+              <Upload size={12} /> 导入 JSON / MMD
             </button>
-            <input ref={fileRef} type="file" accept=".json,.flowpic.json" className="hidden" onChange={handleImportFile} />
+            <input ref={fileRef} type="file" accept=".json,.flowpic.json,.mmd,.mermaid" className="hidden" onChange={handleImportFile} />
             <button
               type="button"
               onClick={onClose}
@@ -82,9 +104,20 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-5">
           {/* Saved Projects */}
           <div className="flex flex-col gap-2">
-            <div className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider">已保存的画布</div>
+            <div className="relative">
+              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索已保存的项目..."
+                className="w-full rounded-lg border border-white/10 bg-[#0b0b0e] pl-7 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-white/30"
+              />
+            </div>
+            <div className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider">
+              已保存的画布 ({filteredProjects.length})
+            </div>
             <div className="flex flex-col gap-1.5">
-              {projects.map((p) => {
+              {filteredProjects.map((p) => {
                 const active = p.id === activeProjectId;
                 return (
                   <div
@@ -112,6 +145,18 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
                     </div>
 
                     <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 shrink-0">
+                      <button
+                        type="button"
+                        title="导出 JSON 备份"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          exportJSON(p.doc);
+                          notify(`已导出：${p.doc.title}.flowpic.json`);
+                        }}
+                        className="p-1.5 rounded-md text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+                      >
+                        <Download size={13} />
+                      </button>
                       <button
                         type="button"
                         title="复制画布"

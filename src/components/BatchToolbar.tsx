@@ -27,6 +27,7 @@ export const BatchToolbar: React.FC = () => {
     setSelectedNodeIds,
     alignSelectedNodes,
     distributeSelectedNodes,
+    matchSelectedNodesSize,
     packSelectedIntoSubCanvas,
     wrapSelectedInGroup,
     copySelectedNodes,
@@ -125,6 +126,22 @@ export const BatchToolbar: React.FC = () => {
       </button>
       <button type="button" title="垂直等距分布" disabled={selectedNodeIds.length < 3} onClick={() => distributeSelectedNodes('v')} className={btnCls}>
         <AlignVerticalSpaceAround size={14} />
+      </button>
+      <button
+        type="button"
+        title="以首选项为准统一选中节点宽度"
+        onClick={() => matchSelectedNodesSize('w')}
+        className="px-1.5 py-1 rounded-md text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
+      >
+        等宽
+      </button>
+      <button
+        type="button"
+        title="以首选项为准统一选中节点高度"
+        onClick={() => matchSelectedNodesSize('h')}
+        className="px-1.5 py-1 rounded-md text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
+      >
+        等高
       </button>
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />

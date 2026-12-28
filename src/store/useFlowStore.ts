@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import type { FlowEdge, FlowNode, FlowPicDocument, FlowScene, NodeVisibility, PortSide, SceneBackdrop } from '../schema/flowpic';
-import { applyAutoLayout, applySmartLayout, getDefaultNodeSize, STAGE_H, STAGE_W, type LayoutPreset } from '../engine/layout';
+import { applyAutoLayout, applySmartLayout, getDefaultNodeSize, resolveEffectiveNode, STAGE_H, STAGE_W, type LayoutPreset } from '../engine/layout';
 import { loadProjectsFromIDB, saveProjectsToIDB } from '../engine/storage';
 import { createPersonalAgentStackPreset, createPresetByKey, type PresetKey } from '../data/presets';
 
@@ -292,10 +292,12 @@ interface FlowState {
   duplicateNode: (id: string) => void;
   reorderNode: (id: string, position: 'front' | 'back') => void;
   updateNode: (id: string, patch: Partial<FlowNode>) => void;
+  updateSelectedNodes: (patch: Partial<FlowNode>) => void;
   moveOrResizeNode: (id: string, rect: { x?: number; y?: number; w?: number; h?: number }) => void;
   moveNodesBatch: (moves: Record<string, { x: number; y: number }>) => void;
   alignSelectedNodes: (mode: AlignMode) => void;
   distributeSelectedNodes: (axis: 'h' | 'v') => void;
+  matchSelectedNodesSize: (axis: 'w' | 'h' | 'both') => void;
   deleteNode: (id: string) => void;
   deleteSelectedNodes: () => void;
   setBatchSceneState: (vis: NodeVisibility) => void;
@@ -1818,6 +1820,45 @@ export const useFlowStore = create<FlowState>()(
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
         set({ projects: nextProjects, doc: next });
         get().notify(position === 'front' ? '已置于顶层' : '已置于底层');
+      },
+
+      updateSelectedNodes: (patch) => {
+        const { doc, selectedNodeIds, projects, activeProjectId, navPath } = get();
+        if (selectedNodeIds.length === 0) return;
+        const idSet = new Set(selectedNodeIds);
+        const next: FlowPicDocument = {
+          ...doc,
+          nodes: doc.nodes.map((n) => (idSet.has(n.id) ? { ...n, ...patch } : n)),
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
+      },
+
+      matchSelectedNodesSize: (axis) => {
+        const { doc, sceneIdx, selectedNodeIds, projects, activeProjectId, navPath } = get();
+        if (selectedNodeIds.length < 2) return;
+        const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
+        const scenesEnabled = doc.enableScenes !== false;
+        const primary = doc.nodes.find((n) => n.id === selectedNodeIds[0]);
+        if (!primary) return;
+        const refEff = resolveEffectiveNode(primary, scene, scenesEnabled);
+        const targetW = refEff.w;
+        const targetH = refEff.h;
+        const idSet = new Set(selectedNodeIds);
+        const next: FlowPicDocument = {
+          ...doc,
+          nodes: doc.nodes.map((n) => {
+            if (!idSet.has(n.id) || n.locked) return n;
+            return {
+              ...n,
+              ...(axis === 'w' || axis === 'both' ? { w: targetW } : {}),
+              ...(axis === 'h' || axis === 'both' ? { h: targetH } : {}),
+            };
+          }),
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
+        get().notify(axis === 'w' ? `已统一宽度为 ${targetW}px` : axis === 'h' ? `已统一高度为 ${targetH}px` : `已统一尺寸为 ${targetW}×${targetH}`);
       },
 
       updateNode: (id, patch) => {
