@@ -50,6 +50,16 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
 
   const [aiCfg, setAiCfg] = useState<AIConfig>(loadAIConfig);
   const [generating, setGenerating] = useState(false);
+  const [genSeconds, setGenSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!generating) {
+      setGenSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => setGenSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [generating]);
 
   // Local Magpie live model discovery
   const [magpieModels, setMagpieModels] = useState<MagpieModelItem[]>([]);
@@ -149,14 +159,19 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
     setError(null);
     try {
       const cleanMagpie = aiCfg.magpieUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
-      const bodyStr = JSON.stringify({
+      const payload: Record<string, unknown> = {
         model: aiCfg.model.trim() || (isMagpie ? 'auto/gemini-4-neon' : 'gpt-4o-mini'),
         temperature: 0.25,
         messages: [
           { role: 'system', content: buildSkillSystemPrompt(activeSkill) },
           { role: 'user', content: fullPrompt },
         ],
-      });
+      };
+      // Prevent reasoning models on local Magpie (e.g. glm-5.4) from over-thinking for 3+ minutes on JSON compilation
+      if (isMagpie) {
+        payload.reasoning_effort = 'low';
+      }
+      const bodyStr = JSON.stringify(payload);
 
       let res: Response | null = null;
       if (isMagpie) {
@@ -469,7 +484,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
                   className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-4 py-2 text-xs font-semibold hover:bg-zinc-200 disabled:opacity-60 cursor-pointer shrink-0"
                 >
                   {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                  <span>{generating ? '生成中...' : '立即生成画布'}</span>
+                  <span>{generating ? `生成中 ${genSeconds}s...` : '立即生成画布'}</span>
                 </button>
               </div>
             </>

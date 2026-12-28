@@ -129,6 +129,7 @@ export interface FlowNode {
   imageFit?: 'cover' | 'contain';
   fontSize?: number;
   locked?: boolean;
+  parentId?: string;
   subDoc?: FlowPicDocument;
 }
 
@@ -166,6 +167,7 @@ export const FlowNodeSchema: z.ZodType<FlowNode, z.ZodTypeDef, unknown> = z.lazy
     imageFit: z.enum(['cover', 'contain']).optional(),
     fontSize: z.number().min(10).max(72).optional(),
     locked: z.boolean().optional(),
+    parentId: z.string().optional(),
     subDoc: FlowPicDocumentSchema.optional(),
   })
 );
@@ -218,10 +220,95 @@ export function stripMarkdownFence(raw: string): string {
   return s;
 }
 
+function sanitizeFlowPicRaw(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const obj = raw as Record<string, unknown>;
+  const validTypes = new Set(['card', 'group', 'grid-group', 'decision', 'database', 'pill', 'note', 'text', 'image', 'subcanvas']);
+  const validAccents = new Set(['neutral', 'sky', 'emerald', 'amber', 'rose', 'violet']);
+  const validBorders = new Set(['solid', 'dashed', 'dotted', 'double', 'glow']);
+  const validStatuses = new Set(['none', 'online', 'busy', 'error', 'idle']);
+  const validCurves = new Set(['orthogonal', 'bezier', 'straight', 'step']);
+  const validStrokes = new Set(['solid', 'dashed', 'dotted', 'animated-dash']);
+  const validMarkers = new Set(['dot', 'arrow', 'diamond', 'none']);
+
+  const rawNodes = Array.isArray(obj.nodes) ? obj.nodes : [];
+  const nodeIds = new Set<string>();
+  const cleanNodes = rawNodes
+    .filter((n): n is Record<string, unknown> => Boolean(n && typeof n === 'object'))
+    .map((n, idx) => {
+      const id = typeof n.id === 'string' && n.id.trim() ? n.id.trim() : `n_${idx + 1}`;
+      nodeIds.add(id);
+      const rawType = typeof n.type === 'string' ? n.type.trim() : 'card';
+      const type = validTypes.has(rawType) ? rawType : 'card';
+      const title =
+        (typeof n.title === 'string' && n.title.trim()) ||
+        (typeof n.label === 'string' && n.label.trim()) ||
+        id;
+      const subtitle =
+        typeof n.subtitle === 'string' && n.subtitle.trim()
+          ? n.subtitle.trim()
+          : typeof n.sublabel === 'string' && n.sublabel.trim()
+            ? n.sublabel.trim()
+            : undefined;
+      const clean: Record<string, unknown> = {
+        ...n,
+        id,
+        type,
+        title,
+        ...(subtitle ? { subtitle } : {}),
+        accent: typeof n.accent === 'string' && validAccents.has(n.accent) ? n.accent : 'neutral',
+        borderStyle: typeof n.borderStyle === 'string' && validBorders.has(n.borderStyle) ? n.borderStyle : undefined,
+        status: typeof n.status === 'string' && validStatuses.has(n.status) ? n.status : undefined,
+      };
+      if (n.subDoc && typeof n.subDoc === 'object') {
+        clean.subDoc = sanitizeFlowPicRaw(n.subDoc);
+      }
+      return clean;
+    });
+
+  const rawEdges = Array.isArray(obj.edges) ? obj.edges : [];
+  const cleanEdges = rawEdges
+    .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+    .map((e, idx): Record<string, unknown> => ({
+      ...e,
+      id: typeof e.id === 'string' && e.id.trim() ? e.id.trim() : `e_${idx + 1}`,
+      curve: typeof e.curve === 'string' && validCurves.has(e.curve) ? e.curve : 'orthogonal',
+      strokeStyle: typeof e.strokeStyle === 'string' && validStrokes.has(e.strokeStyle) ? e.strokeStyle : 'solid',
+      markerStart: typeof e.markerStart === 'string' && validMarkers.has(e.markerStart) ? e.markerStart : 'dot',
+      markerEnd: typeof e.markerEnd === 'string' && validMarkers.has(e.markerEnd) ? e.markerEnd : 'arrow',
+    }))
+    .filter((e) => typeof e.from === 'string' && typeof e.to === 'string' && nodeIds.has(e.from) && nodeIds.has(e.to));
+
+  const rawScenes = Array.isArray(obj.scenes) && obj.scenes.length > 0
+    ? obj.scenes
+    : [{ id: 'overview', label: '全景总览', captionZh: `${typeof obj.title === 'string' ? obj.title : '系统架构'} 全景总览。`, backdrop: 'dim', states: {}, camera: { scale: 1, tx: 0, ty: 0, autoFit: true } }];
+
+  const cleanScenes = rawScenes
+    .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+    .map((s, idx) => ({
+      ...s,
+      id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `scene_${idx + 1}`,
+      label: (typeof s.label === 'string' && s.label.trim()) || (typeof s.name === 'string' && s.name.trim()) || `分镜 ${idx + 1}`,
+      captionZh: (typeof s.captionZh === 'string' ? s.captionZh : typeof s.caption === 'string' ? s.caption : undefined),
+      backdrop: s.backdrop === 'dim' || s.backdrop === 'context' || s.backdrop === 'hidden' ? s.backdrop : 'dim',
+      states: s.states && typeof s.states === 'object' && !Array.isArray(s.states) ? s.states : {},
+      camera: s.camera && typeof s.camera === 'object' ? s.camera : { scale: 1, tx: 0, ty: 0, autoFit: true },
+    }));
+
+  return {
+    ...obj,
+    version: '1.0',
+    title: typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'FlowPic Architecture',
+    nodes: cleanNodes,
+    edges: cleanEdges,
+    scenes: cleanScenes,
+  };
+}
+
 export function parseFlowPicJSON(raw: string): { ok: true; data: FlowPicDocument } | { ok: false; error: string } {
   try {
     const cleaned = stripMarkdownFence(raw);
-    const parsed = JSON.parse(cleaned);
+    const parsed = sanitizeFlowPicRaw(JSON.parse(cleaned));
     const result = FlowPicDocumentSchema.safeParse(parsed);
     if (!result.success) {
       const issues = result.error.issues

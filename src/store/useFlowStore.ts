@@ -107,7 +107,7 @@ export function loadAIConfig(): AIConfig {
     baseUrl: 'https://api.openai.com/v1',
     apiKey: '',
     model: 'auto/gemini-4-neon',
-    skillId: 'system-arch',
+    skillId: 'studio-panorama',
   };
   try {
     const raw = localStorage.getItem(AI_CFG_KEY);

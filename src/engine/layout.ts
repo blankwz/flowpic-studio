@@ -14,16 +14,17 @@ export function getDefaultNodeSize(node: FlowNode): { w: number; h: number } {
   if (node.type === 'note') return { w: node.w ?? 256, h: node.h ?? 84 };
   if (node.type === 'text') return { w: node.w ?? 220, h: node.h ?? 40 };
   if (node.type === 'image') return { w: node.w ?? 280, h: node.h ?? 180 };
-  if (node.type === 'subcanvas') return { w: node.w ?? 276, h: node.h ?? 74 };
+  if (node.type === 'subcanvas') return { w: node.w ?? 292, h: node.h ?? 76 };
   if (node.type === 'grid-group') {
     const count = node.items?.length ?? 3;
     const cols = node.cols ?? Math.min(count, 4);
     const rows = Math.max(1, Math.ceil(count / cols));
-    const defaultW = Math.min(1080, Math.max(460, cols * 124 + 48));
-    const defaultH = rows === 1 ? 112 : rows * 70 + 46;
+    const defaultW = Math.min(1080, Math.max(460, cols * 136 + 48));
+    const defaultH = rows === 1 ? 114 : rows * 72 + 46;
     return { w: node.w ?? defaultW, h: node.h ?? defaultH };
   }
-  return { w: node.w ?? 272, h: node.h ?? 64 };
+  const hasBadge = Boolean(node.badge);
+  return { w: node.w ?? (hasBadge ? 286 : 268), h: node.h ?? 64 };
 }
 
 function snap8(v: number): number {
@@ -33,23 +34,48 @@ function snap8(v: number): number {
 /**
  * Rebinds edge ports and evenly distributes fan-out / fan-in offsets to match layout direction.
  */
-function rebindEdgePorts(edges: FlowEdge[], scopeIds: Set<string>, direction: 'tb' | 'lr'): FlowEdge[] {
-  const fromPort: PortSide = direction === 'lr' ? 'right' : 'bottom';
-  const toPort: PortSide = direction === 'lr' ? 'left' : 'top';
+function rebindEdgePorts(
+  edges: FlowEdge[],
+  scopeIds: Set<string>,
+  direction: 'tb' | 'lr',
+  posMap: Map<string, { x: number; y: number; w: number; h: number }>
+): FlowEdge[] {
+  const defaultFromPort: PortSide = direction === 'lr' ? 'right' : 'bottom';
+  const defaultToPort: PortSide = direction === 'lr' ? 'left' : 'top';
 
   const outCount = new Map<string, number>();
   const inCount = new Map<string, number>();
   const outIdx = new Map<string, number>();
   const inIdx = new Map<string, number>();
 
+  const isBackEdge = (e: FlowEdge): boolean => {
+    const a = posMap.get(e.from);
+    const b = posMap.get(e.to);
+    if (!a || !b) return false;
+    return direction === 'tb' ? a.y > b.y + 8 : a.x > b.x + 8;
+  };
+
   edges.forEach((e) => {
-    if (!scopeIds.has(e.from) || !scopeIds.has(e.to)) return;
+    if (!scopeIds.has(e.from) || !scopeIds.has(e.to) || isBackEdge(e)) return;
     outCount.set(e.from, (outCount.get(e.from) ?? 0) + 1);
     inCount.set(e.to, (inCount.get(e.to) ?? 0) + 1);
   });
 
   return edges.map((e) => {
     if (!scopeIds.has(e.from) || !scopeIds.has(e.to)) return e;
+    if (isBackEdge(e)) {
+      // Route feedback/retry loops cleanly along the outer flank instead of cutting through cards
+      const side: PortSide = direction === 'tb' ? 'right' : 'bottom';
+      return {
+        ...e,
+        fromPort: side,
+        toPort: side,
+        fromOffset: 0.5,
+        toOffset: 0.5,
+        labelX: undefined,
+        labelY: undefined,
+      };
+    }
     const oc = outCount.get(e.from) ?? 1;
     const ic = inCount.get(e.to) ?? 1;
     const oi = outIdx.get(e.from) ?? 0;
@@ -62,8 +88,8 @@ function rebindEdgePorts(edges: FlowEdge[], scopeIds: Set<string>, direction: 't
 
     return {
       ...e,
-      fromPort,
-      toPort,
+      fromPort: defaultFromPort,
+      toPort: defaultToPort,
       fromOffset,
       toOffset,
       labelX: undefined,
@@ -87,18 +113,33 @@ export function applySmartLayout(
   const isSelectionOnly = preset === 'selection' && selectedIds.length >= 2;
   const selSet = new Set(selectedIds);
 
-  // Detect original group -> child membership by geometric center containment
+  // Detect group -> child membership from BOTH explicit parentId (AI-generated docs) and geometric center containment
   const groupChildren = new Map<string, string[]>();
   const groups = doc.nodes.filter((n) => n.type === 'group');
+  const groupIdSet = new Set(groups.map((g) => g.id));
+  groups.forEach((grp) => groupChildren.set(grp.id, []));
+
+  // Pass 1: Explicit parentId assignment (works even when x/y are omitted by AI)
+  const assignedViaParentId = new Set<string>();
+  doc.nodes.forEach((n) => {
+    if (n.type === 'group') return;
+    if (n.parentId && groupIdSet.has(n.parentId)) {
+      groupChildren.get(n.parentId)?.push(n.id);
+      assignedViaParentId.add(n.id);
+    }
+  });
+
+  // Pass 2: Geometric center containment fallback for nodes without explicit parentId
   groups.forEach((grp) => {
-    const gx = grp.x ?? 0;
-    const gy = grp.y ?? 0;
+    if (typeof grp.x !== 'number' || typeof grp.y !== 'number') return;
+    const gx = grp.x;
+    const gy = grp.y;
     const gdef = getDefaultNodeSize(grp);
     const gw = grp.w ?? gdef.w;
     const gh = grp.h ?? gdef.h;
-    const kids: string[] = [];
+    const kids = groupChildren.get(grp.id) ?? [];
     doc.nodes.forEach((n) => {
-      if (n.type === 'group' || n.id === grp.id) return;
+      if (n.type === 'group' || n.id === grp.id || assignedViaParentId.has(n.id)) return;
       if (typeof n.x !== 'number' || typeof n.y !== 'number') return;
       const ndef = getDefaultNodeSize(n);
       const cx = n.x + (n.w ?? ndef.w) / 2;
@@ -193,15 +234,17 @@ export function applySmartLayout(
     });
   } else {
     // Hierarchical Dagre layout ('tb', 'lr', or 'selection' auto-detecting direction)
+    // Enable compound clustering when groups have children so zones never overlap
     const dir: 'tb' | 'lr' =
       preset === 'lr' ? 'lr' : isSelectionOnly && selSpanW > selSpanH * 1.35 ? 'lr' : 'tb';
-    const g = new dagre.graphlib.Graph();
+    const hasCompoundGroups = !isSelectionOnly && Array.from(groupChildren.values()).some((kids) => kids.length > 0);
+    const g = new dagre.graphlib.Graph({ compound: hasCompoundGroups });
     g.setGraph({
       rankdir: dir === 'lr' ? 'LR' : 'TB',
-      nodesep: dir === 'lr' ? 44 : 52,
-      ranksep: dir === 'lr' ? 84 : 72,
-      marginx: 32,
-      marginy: 28,
+      nodesep: dir === 'lr' ? 52 : 64,
+      ranksep: dir === 'lr' ? 96 : 92,
+      marginx: 36,
+      marginy: 32,
     });
     g.setDefaultEdgeLabel(() => ({}));
 
@@ -210,8 +253,19 @@ export function applySmartLayout(
       g.setNode(n.id, { width: w, height: h });
     });
 
+    if (hasCompoundGroups) {
+      groupChildren.forEach((kids, grpId) => {
+        const validKids = kids.filter((kid) => g.hasNode(kid));
+        if (validKids.length === 0) return;
+        g.setNode(grpId, { clusterLabelPos: 'top' });
+        validKids.forEach((kid) => g.setParent(kid, grpId));
+      });
+    }
+
     doc.edges.forEach((e) => {
-      if (g.hasNode(e.from) && g.hasNode(e.to)) g.setEdge(e.from, e.to);
+      if (g.hasNode(e.from) && g.hasNode(e.to) && !groupIdSet.has(e.from) && !groupIdSet.has(e.to)) {
+        g.setEdge(e.from, e.to);
+      }
     });
 
     dagre.layout(g);
@@ -247,46 +301,51 @@ export function applySmartLayout(
     });
   }
 
-  // First apply non-group node positions
+  // First apply non-group node positions and recursively auto-layout nested subDoc canvases
   const intermediateNodes = doc.nodes.map((n) => {
     const pos = laidOut.get(n.id);
-    if (!pos) return n;
-    return { ...n, x: pos.x, y: pos.y, w: pos.w, h: pos.h };
+    const nextSubDoc = n.subDoc ? applyAutoLayout(n.subDoc) : undefined;
+    if (!pos) return nextSubDoc ? { ...n, subDoc: nextSubDoc } : n;
+    return { ...n, x: pos.x, y: pos.y, w: pos.w, h: pos.h, ...(nextSubDoc ? { subDoc: nextSubDoc } : {}) };
   });
 
-  // Then tightly wrap each group around its actual children (preventing multi-group overlap)
+  // Then tightly wrap each group around its actual children (drop orphan unpositioned empty groups)
   const posById = new Map(intermediateNodes.map((n) => [n.id, n]));
-  const updatedNodes: FlowNode[] = intermediateNodes.map((n) => {
-    if (n.type !== 'group') return n;
-    const kids = groupChildren.get(n.id) ?? [];
-    const childNodes = kids.map((id) => posById.get(id)).filter((x): x is FlowNode => Boolean(x));
-    if (childNodes.length === 0) return n;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    childNodes.forEach((c) => {
-      const def = getDefaultNodeSize(c);
-      const cx = c.x ?? 0;
-      const cy = c.y ?? 0;
-      minX = Math.min(minX, cx);
-      maxX = Math.max(maxX, cx + (c.w ?? def.w));
-      minY = Math.min(minY, cy);
-      maxY = Math.max(maxY, cy + (c.h ?? def.h));
-    });
-    if (!Number.isFinite(minX)) return n;
-    const padX = 32;
-    const padTop = 40;
-    const padBottom = 26;
-    return {
-      ...n,
-      x: snap8(minX - padX),
-      y: snap8(minY - padTop),
-      w: snap8(maxX - minX + padX * 2),
-      h: snap8(maxY - minY + padTop + padBottom),
-    };
-  });
+  const updatedNodes: FlowNode[] = intermediateNodes
+    .map((n) => {
+      if (n.type !== 'group') return n;
+      const kids = groupChildren.get(n.id) ?? [];
+      const childNodes = kids.map((id) => posById.get(id)).filter((x): x is FlowNode => Boolean(x));
+      if (childNodes.length === 0) {
+        return typeof n.x === 'number' && typeof n.y === 'number' ? n : null;
+      }
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      childNodes.forEach((c) => {
+        const def = getDefaultNodeSize(c);
+        const cx = c.x ?? 0;
+        const cy = c.y ?? 0;
+        minX = Math.min(minX, cx);
+        maxX = Math.max(maxX, cx + (c.w ?? def.w));
+        minY = Math.min(minY, cy);
+        maxY = Math.max(maxY, cy + (c.h ?? def.h));
+      });
+      if (!Number.isFinite(minX)) return n;
+      const padX = 32;
+      const padTop = 42;
+      const padBottom = 26;
+      return {
+        ...n,
+        x: snap8(minX - padX),
+        y: snap8(minY - padTop),
+        w: snap8(maxX - minX + padX * 2),
+        h: snap8(maxY - minY + padTop + padBottom),
+      };
+    })
+    .filter((n): n is FlowNode => n !== null);
 
   const updatedEdges =
     preset === 'tb' || preset === 'lr'
-      ? rebindEdgePorts(doc.edges, targetIdSet, preset)
+      ? rebindEdgePorts(doc.edges, targetIdSet, preset, laidOut)
       : doc.edges;
 
   return { ...doc, nodes: updatedNodes, edges: updatedEdges };
@@ -294,7 +353,17 @@ export function applySmartLayout(
 
 export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPicDocument {
   const needsLayout = forceAll || doc.nodes.some((n) => typeof n.x !== 'number' || typeof n.y !== 'number');
-  if (!needsLayout) return doc;
+  if (!needsLayout) {
+    // Even if top-level nodes have coords, ensure any nested subDoc missing coords is auto-laid out
+    const hasUnpositionedSub = doc.nodes.some(
+      (n) => n.subDoc && n.subDoc.nodes.some((sn) => typeof sn.x !== 'number' || typeof sn.y !== 'number')
+    );
+    if (!hasUnpositionedSub) return doc;
+    return {
+      ...doc,
+      nodes: doc.nodes.map((n) => (n.subDoc ? { ...n, subDoc: applyAutoLayout(n.subDoc) } : n)),
+    };
+  }
   return applySmartLayout(doc, 'tb');
 }
 
@@ -366,7 +435,7 @@ export function resolveSceneCamera(nodes: EffectiveNode[], scene: FlowScene): { 
 
   const bw = Math.max(240, maxX - minX + 120);
   const bh = Math.max(180, maxY - minY + 120);
-  const scale = Math.min(1.25, Math.max(0.55, Math.min(STAGE_W / bw, (STAGE_H - 60) / bh)));
+  const scale = Math.min(1.25, Math.max(0.42, Math.min(STAGE_W / bw, (STAGE_H - 60) / bh)));
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
   const tx = (STAGE_W / 2 - cx) * scale;
