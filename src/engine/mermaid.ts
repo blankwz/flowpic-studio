@@ -78,9 +78,12 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
   let isHorizontal = false;
   const nodeMap = new Map<string, FlowNode>();
   const edges: FlowEdge[] = [];
+  const groupStack: string[] = [];
+  let groupCounter = 0;
 
   const ensureNode = (tok: ParsedToken) => {
     const existing = nodeMap.get(tok.id);
+    const activeGroup = groupStack.length > 0 ? groupStack[groupStack.length - 1] : undefined;
     if (!existing || (existing.title === existing.id && tok.label !== tok.id)) {
       nodeMap.set(tok.id, {
         id: tok.id,
@@ -91,7 +94,10 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
         accent: guessAccent(tok.type),
         borderStyle: 'solid',
         status: tok.type === 'database' ? 'online' : 'none',
+        parentId: existing?.parentId ?? activeGroup,
       });
+    } else if (!existing.parentId && activeGroup && existing.id !== activeGroup) {
+      existing.parentId = activeGroup;
     }
   };
 
@@ -100,7 +106,31 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
       isHorizontal = true;
       continue;
     }
-    if (/^(graph|flowchart)\s+/i.test(line) || /^(subgraph|end|style|classDef|class|click)\b/i.test(line)) {
+    if (/^(graph|flowchart)\s+/i.test(line) || /^(style|classDef|class|click|direction)\b/i.test(line)) {
+      continue;
+    }
+    const subMatch = line.match(/^subgraph\s+(?:([A-Za-z0-9_-]+)\s*\[(.+?)\]|(.+))$/i);
+    if (subMatch) {
+      groupCounter += 1;
+      const gId = subMatch[1] ? `grp_${subMatch[1]}` : `grp_${groupCounter}`;
+      const gTitle = stripQuotes(subMatch[2] ?? subMatch[3] ?? `分组 ${groupCounter}`);
+      const parentGroup = groupStack.length > 0 ? groupStack[groupStack.length - 1] : undefined;
+      if (!nodeMap.has(gId)) {
+        nodeMap.set(gId, {
+          id: gId,
+          type: 'group',
+          title: gTitle,
+          accent: 'neutral',
+          borderStyle: 'dashed',
+          status: 'none',
+          parentId: parentGroup,
+        });
+      }
+      groupStack.push(gId);
+      continue;
+    }
+    if (/^end\s*;?$/i.test(line)) {
+      if (groupStack.length > 0) groupStack.pop();
       continue;
     }
 
@@ -198,4 +228,114 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
   };
 
   return { ok: true, doc: applySmartLayout(rawDoc, isHorizontal ? 'lr' : 'tb') };
+}
+
+function safeMermaidId(raw: string, fallback: string): string {
+  const cleaned = raw.replace(/[^A-Za-z0-9_]/g, '_');
+  if (!cleaned) return fallback;
+  return /^[0-9]/.test(cleaned) ? `n_${cleaned}` : cleaned;
+}
+
+function escapeMermaidLabel(text: string): string {
+  return text.replace(/"/g, "'").replace(/\r?\n/g, ' ').trim();
+}
+
+function formatMermaidNode(id: string, node: FlowNode): string {
+  const label = escapeMermaidLabel(node.subtitle ? `${node.title} - ${node.subtitle}` : node.title || id);
+  switch (node.type) {
+    case 'database':
+      return `${id}[("${label}")]`;
+    case 'decision':
+      return `${id}{"${label}"}`;
+    case 'pill':
+      return `${id}(["${label}"])`;
+    case 'subcanvas':
+      return `${id}[["${label}"]]`;
+    default:
+      return `${id}["${label}"]`;
+  }
+}
+
+/**
+ * Exports a FlowPicDocument to clean Mermaid flowchart syntax (including subgraphs for group frames).
+ */
+export function exportToMermaid(doc: FlowPicDocument): string {
+  const idMap = new Map<string, string>();
+  const used = new Set<string>();
+  doc.nodes.forEach((n, i) => {
+    let base = safeMermaidId(n.id, `node_${i + 1}`);
+    while (used.has(base)) base = `${base}_${i + 1}`;
+    used.add(base);
+    idMap.set(n.id, base);
+  });
+
+  // Infer horizontal vs vertical flow from edges
+  let horizVotes = 0;
+  let vertVotes = 0;
+  doc.edges.forEach((e) => {
+    if (e.fromPort === 'right' || e.fromPort === 'left') horizVotes += 1;
+    else vertVotes += 1;
+  });
+  const dir = horizVotes > vertVotes ? 'LR' : 'TD';
+
+  const groups = doc.nodes.filter((n) => n.type === 'group');
+  const nonGroups = doc.nodes.filter((n) => n.type !== 'group');
+
+  // Map non-group nodes to enclosing group (via parentId or spatial containment)
+  const groupChildren = new Map<string, FlowNode[]>();
+  const assigned = new Set<string>();
+  groups.forEach((g) => groupChildren.set(g.id, []));
+
+  nonGroups.forEach((n) => {
+    if (n.parentId && groupChildren.has(n.parentId)) {
+      groupChildren.get(n.parentId)!.push(n);
+      assigned.add(n.id);
+      return;
+    }
+    const cx = (n.x ?? 0) + (n.w ?? 200) / 2;
+    const cy = (n.y ?? 0) + (n.h ?? 64) / 2;
+    const host = groups.find((g) => {
+      const gx = g.x ?? 0;
+      const gy = g.y ?? 0;
+      const gw = g.w ?? 300;
+      const gh = g.h ?? 200;
+      return cx >= gx && cx <= gx + gw && cy >= gy && cy <= gy + gh;
+    });
+    if (host) {
+      groupChildren.get(host.id)!.push(n);
+      assigned.add(n.id);
+    }
+  });
+
+  const out: string[] = [`flowchart ${dir}`];
+
+  groups.forEach((g) => {
+    const children = groupChildren.get(g.id) ?? [];
+    if (children.length === 0) return;
+    const gid = idMap.get(g.id)!;
+    out.push(`  subgraph ${gid}["${escapeMermaidLabel(g.title || '分组')}"]`);
+    children.forEach((c) => {
+      out.push(`    ${formatMermaidNode(idMap.get(c.id)!, c)}`);
+    });
+    out.push('  end');
+  });
+
+  nonGroups.forEach((n) => {
+    if (!assigned.has(n.id)) {
+      out.push(`  ${formatMermaidNode(idMap.get(n.id)!, n)}`);
+    }
+  });
+
+  doc.edges.forEach((e) => {
+    const a = idMap.get(e.from);
+    const b = idMap.get(e.to);
+    if (!a || !b) return;
+    const isDashed = e.dashed || e.strokeStyle === 'dashed' || e.strokeStyle === 'dotted';
+    const isThick = (e.strokeWidth ?? 1.3) >= 2.2;
+    const arrow = isDashed ? '-.->' : isThick ? '==>' : '-->';
+    const lbl = e.label ? `|${escapeMermaidLabel(e.label)}|` : '';
+    out.push(`  ${a} ${arrow}${lbl} ${b}`);
+  });
+
+  return out.join('\n');
 }

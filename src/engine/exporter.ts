@@ -1,6 +1,7 @@
 import { toBlob, toPng, toSvg } from 'html-to-image';
 import type { FlowPicDocument } from '../schema/flowpic';
 import { resolveEffectiveNode, STAGE_H, STAGE_W } from './layout';
+import { exportToMermaid } from './mermaid';
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -20,6 +21,20 @@ function slug(title: string): string {
 export function exportJSON(doc: FlowPicDocument) {
   const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json;charset=utf-8' });
   downloadBlob(blob, `${slug(doc.title)}.flowpic.json`);
+}
+
+export function exportMermaidFile(doc: FlowPicDocument) {
+  const code = exportToMermaid(doc);
+  const blob = new Blob([code], { type: 'text/plain;charset=utf-8' });
+  downloadBlob(blob, `${slug(doc.title)}.mmd`);
+}
+
+export async function copyMermaidToClipboard(doc: FlowPicDocument): Promise<string> {
+  const code = exportToMermaid(doc);
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(code);
+  }
+  return code;
 }
 
 function computeExportBounds(doc?: FlowPicDocument, sceneIdx = 0): { minX: number; minY: number; width: number; height: number } {
@@ -221,9 +236,12 @@ export function exportStandaloneHTML(doc: FlowPicDocument) {
     <button class="btn" id="backBtn" style="display:none;margin-right:4px;">返回上级</button>
     <span id="hT"></span><span class="sub" id="hS"></span>
   </div>
-  <div style="display:flex;gap:6px;">
-    <button class="btn" id="fsBtn">全屏</button>
+  <div style="display:flex;gap:6px;align-items:center;">
+    <button class="btn" id="prevBtn" title="上一镜">上一镜</button>
     <button class="btn" id="pp">暂停</button>
+    <button class="btn" id="nextBtn" title="下一镜">下一镜</button>
+    <button class="btn" id="spdBtn" title="切换自动播放间隔">3.5s</button>
+    <button class="btn" id="fsBtn">全屏</button>
   </div>
 </div>
 <div class="vp" id="vp">
@@ -242,18 +260,34 @@ const PAL = {
 };
 const stack = [{ doc: ROOT_DOC, idx: 0 }];
 let DOC = ROOT_DOC, idx = 0, playing = true, prog = 0, last = performance.now(), pulses = [];
+const SPEEDS = [2000, 3500, 5500];
+let speedIdx = 1;
 const hT = document.getElementById('hT'), hS = document.getElementById('hS'), pp = document.getElementById('pp');
 const backBtn = document.getElementById('backBtn'), fsBtn = document.getElementById('fsBtn');
+const prevBtn = document.getElementById('prevBtn'), nextBtn = document.getElementById('nextBtn'), spdBtn = document.getElementById('spdBtn');
 const vp = document.getElementById('vp'), sc = document.getElementById('sc'), cam = document.getElementById('cam');
 const svg = document.getElementById('svg'), nds = document.getElementById('nds'), tabs = document.getElementById('tabs');
 const dockWrap = document.querySelector('.dock-wrap');
 const czh = document.getElementById('czh'), cen = document.getElementById('cen'), bar = document.getElementById('bar');
+function jumpToStack(level) {
+  while (stack.length > level + 1) stack.pop();
+  const top = stack[stack.length - 1];
+  DOC = top.doc; idx = top.idx; prog = 0;
+  doms.clear(); nds.innerHTML = '';
+  syncHeader(); render();
+}
 function syncHeader() {
   const scenesOn = DOC.enableScenes !== false;
   backBtn.style.display = stack.length > 1 ? 'inline-block' : 'none';
   pp.style.display = scenesOn ? 'inline-block' : 'none';
+  prevBtn.style.display = scenesOn && DOC.scenes.length > 1 ? 'inline-block' : 'none';
+  nextBtn.style.display = scenesOn && DOC.scenes.length > 1 ? 'inline-block' : 'none';
+  spdBtn.style.display = scenesOn && DOC.scenes.length > 1 ? 'inline-block' : 'none';
   if (dockWrap) dockWrap.style.display = scenesOn ? 'block' : 'none';
-  hT.textContent = stack.map(x => x.doc.title).join(' / ');
+  hT.innerHTML = stack.map((x, i) => i < stack.length - 1
+    ? '<span style="cursor:pointer;color:#a1a1aa;" onclick="jumpToStack('+i+')">'+esc(x.doc.title)+'</span><span style="color:#52525b;margin:0 5px;">/</span>'
+    : '<span>'+esc(x.doc.title)+'</span>'
+  ).join('');
   hS.textContent = DOC.subtitle || '';
 }
 function scale() { const r = vp.getBoundingClientRect(); const k = Math.min((r.width-24)/1280, (r.height-110)/610, 1.18); sc.style.transform = 'translateY(-28px) scale(' + k + ')'; }
@@ -304,6 +338,9 @@ function exitSub() {
   syncHeader(); render();
 }
 backBtn.onclick = exitSub;
+prevBtn.onclick = function(){ go((idx - 1 + DOC.scenes.length) % DOC.scenes.length); };
+nextBtn.onclick = function(){ go((idx + 1) % DOC.scenes.length); };
+spdBtn.onclick = function(){ speedIdx = (speedIdx + 1) % SPEEDS.length; spdBtn.textContent = (SPEEDS[speedIdx] / 1000).toFixed(1) + 's'; };
 fsBtn.onclick = function() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
   else document.exitFullscreen().catch(()=>{});
@@ -311,8 +348,15 @@ fsBtn.onclick = function() {
 function render() {
   syncHeader();
   const s = DOC.scenes[idx] || DOC.scenes[0], map = new Map();
-  DOC.nodes.forEach(n => {
-    const e = eff(n, s); map.set(n.id, e);
+  DOC.nodes.forEach((n, nIdx) => {
+    const rawE = eff(n, s);
+    const e = Object.assign({}, rawE, {
+      x: rawE.x ?? (80 + (nIdx % 4) * 260),
+      y: rawE.y ?? (80 + Math.floor(nIdx / 4) * 140),
+      w: rawE.w ?? (rawE.type === 'group' ? 360 : rawE.type === 'grid-group' ? 420 : rawE.type === 'pill' ? 140 : 210),
+      h: rawE.h ?? (rawE.type === 'group' ? 220 : rawE.type === 'grid-group' ? 160 : rawE.type === 'pill' ? 44 : 66),
+    });
+    map.set(n.id, e);
     const pal = PAL[e.accent||'neutral']||PAL.neutral;
     const bc = e.vis==='focus'?pal.f:pal.b;
     const bs = e.borderStyle||(e.type==='group'?'dashed':'solid');
@@ -321,6 +365,7 @@ function render() {
     d.className = 'nd ' + e.vis;
     d.style.left=e.x+'px'; d.style.top=e.y+'px'; d.style.width=e.w+'px'; d.style.height=e.h+'px';
     d.style.cursor = e.type==='subcanvas' && e.subDoc ? 'pointer' : '';
+    d.onclick = e.type==='subcanvas' && e.subDoc ? function(){ enterSub(e.subDoc); } : null;
     d.ondblclick = e.type==='subcanvas' && e.subDoc ? function(){ enterSub(e.subDoc); } : null;
     if(e.type==='group') d.innerHTML='<div class="box grp" style="'+st+'"><div class="glbl">'+esc(e.title)+'</div></div>';
     else if(e.type==='decision') d.innerHTML='<div class="box card" style="'+st+'"><div style="display:flex;align-items:center;gap:10px;"><div style="width:18px;height:18px;border:1px solid rgba(255,255,255,0.22);border-radius:4px;transform:rotate(45deg);flex-shrink:0;"></div><div><div class="t" style="font-size:13px">'+esc(e.title)+'</div>'+(e.subtitle?'<div class="s">'+esc(e.subtitle)+'</div>':'')+'</div></div><div class="badge">IF</div></div>';
@@ -367,7 +412,7 @@ function tick(t) {
   const dt = Math.min(100, t - last); last = t;
   const cyc = (t % 2200) / 2200;
   pulses.forEach(p => { const pe = document.getElementById(p.p), ce = document.getElementById(p.c); if(pe&&ce){ const l=pe.getTotalLength(); if(l>2){ const pt=pe.getPointAtLength(((cyc+p.o)%1)*l); ce.setAttribute('cx',pt.x); ce.setAttribute('cy',pt.y); }}});
-  if(playing && DOC.enableScenes !== false && DOC.scenes.length>1){ prog += dt/(DOC.autoPlayMs||3600); if(prog>=1){ prog=0; idx=(idx+1)%DOC.scenes.length; render(); } bar.style.width=(prog*100)+'%'; }
+  if(playing && DOC.enableScenes !== false && DOC.scenes.length>1){ prog += dt/SPEEDS[speedIdx]; if(prog>=1){ prog=0; idx=(idx+1)%DOC.scenes.length; render(); } bar.style.width=(prog*100)+'%'; }
   requestAnimationFrame(tick);
 }
 render(); requestAnimationFrame(tick);

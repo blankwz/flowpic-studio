@@ -48,7 +48,10 @@ const GROUPS: ShortcutGroup[] = [
       { keys: ['Alt', '拖拽'], desc: '快速拖出节点克隆副本' },
       { keys: ['Ctrl', '按住拖动'], desc: '临时禁用网格与对齐磁吸' },
       { keys: ['Ctrl+Alt', 'C / V'], desc: '样式刷：复制并粘贴节点配色与边框' },
+      { keys: ['Ctrl', 'G'], desc: '将选中节点一键套入区域分组框' },
       { keys: ['Ctrl+Shift', 'L'], desc: '锁定或解锁节点（防误拖、防误删）' },
+      { keys: ['双击连线'], desc: '原地编辑连线标签文字（Enter 保存）' },
+      { keys: ['拖拽组件/文件'], desc: '从左侧栏拖放组件，或直接拖入图片/JSON/Mermaid' },
     ],
   },
   {

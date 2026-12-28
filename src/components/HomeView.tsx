@@ -13,6 +13,7 @@ import {
 import { PRESET_CATALOG, type PresetKey } from '../data/presets';
 import { getDefaultNodeSize, STAGE_H, STAGE_W } from '../engine/layout';
 import { exportJSON } from '../engine/exporter';
+import { parseMermaidToFlowPic } from '../engine/mermaid';
 import { parseFlowPicJSON, type FlowPicDocument } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
 
@@ -125,6 +126,7 @@ export const HomeView: React.FC = () => {
   const [tplFilter, setTplFilter] = useState<'all' | 'diagram' | 'present'>('all');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState('');
+  const [fileDragActive, setFileDragActive] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const filteredProjects = useMemo(() => {
@@ -170,13 +172,57 @@ export const HomeView: React.FC = () => {
 
   return (
     <div
-      className="w-full h-full flex flex-col bg-[#09090b] text-zinc-100 overflow-hidden"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          if (!fileDragActive) setFileDragActive(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (fileDragActive && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setFileDragActive(false);
+        }
+      }}
+      onDrop={(e) => {
+        setFileDragActive(false);
+        const file = e.dataTransfer.files?.[0];
+        if (!file) return;
+        e.preventDefault();
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.mmd') || lower.endsWith('.mermaid')) {
+          void file.text().then((txt) => {
+            const res = parseMermaidToFlowPic(txt, file.name.replace(/\.[^.]+$/, '') || 'Mermaid Diagram');
+            if (!res.ok) notify(res.error);
+            else createProject('blank', res.doc);
+          });
+          return;
+        }
+        if (lower.endsWith('.json')) {
+          void file.text().then((txt) => {
+            const parsed = parseFlowPicJSON(txt);
+            if (!parsed.ok) notify(parsed.error);
+            else createProject('blank', parsed.data);
+          });
+          return;
+        }
+        notify('主页支持直接拖入 .flowpic.json 或 .mmd Mermaid 文件');
+      }}
+      className="relative w-full h-full flex flex-col bg-[#09090b] text-zinc-100 overflow-hidden"
       style={{
         backgroundImage: 'radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)',
         backgroundSize: '24px 24px',
       }}
     >
       {/* Top Studio Header */}
+      {fileDragActive && (
+        <div className="pointer-events-none fixed inset-5 z-50 rounded-2xl border-2 border-dashed border-sky-400/70 bg-[#09090b]/82 backdrop-blur-sm flex items-center justify-center">
+          <div className="rounded-xl border border-white/15 bg-[#121216] px-5 py-3 text-center shadow-2xl">
+            <div className="text-sm font-semibold text-white">松手导入为新项目</div>
+            <div className="text-xs text-zinc-400 mt-1">支持 .flowpic.json 与 .mmd Mermaid 流程图文件</div>
+          </div>
+        </div>
+      )}
       <header className="h-14 min-h-14 px-6 border-b border-white/[0.07] bg-[#09090b]/88 backdrop-blur-md flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <img src="/icon.svg" alt="FlowPic Studio" className="w-7 h-7 rounded-lg shrink-0" />

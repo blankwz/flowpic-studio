@@ -42,9 +42,10 @@ export type ContextMenuTarget =
 interface ContextMenuProps {
   menu: ContextMenuTarget | null;
   onClose: () => void;
+  onEditEdgeLabel?: (edgeId: string) => void;
 }
 
-export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
+export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose, onEditEdgeLabel }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const {
     doc,
@@ -65,6 +66,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
     deleteNode,
     enterSubCanvas,
     packSelectedIntoSubCanvas,
+    wrapSelectedInGroup,
     unpackSubCanvas,
     startConnectFrom,
     setSceneNodeState,
@@ -167,18 +169,33 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
           <span className="inline-flex items-center gap-2"><Copy size={13} /> 原地克隆副本</span>
         </button>
         {!isSubCanvas && (
-          <button
-            type="button"
-            className={itemCls}
-            onClick={() => {
-              setMode('edit');
-              if (!selectedNodeIds.includes(nodeId)) select('node', nodeId);
-              packSelectedIntoSubCanvas();
-              onClose();
-            }}
-          >
-            <span className="inline-flex items-center gap-2"><Box size={13} /> 封装为子画布模块</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className={itemCls}
+              onClick={() => {
+                setMode('edit');
+                if (!selectedNodeIds.includes(nodeId)) select('node', nodeId);
+                wrapSelectedInGroup();
+                onClose();
+              }}
+            >
+              <span className="inline-flex items-center gap-2"><SquareDashed size={13} /> 套入区域分组框</span>
+              <span className="text-[10px] text-zinc-500">Ctrl+G</span>
+            </button>
+            <button
+              type="button"
+              className={itemCls}
+              onClick={() => {
+                setMode('edit');
+                if (!selectedNodeIds.includes(nodeId)) select('node', nodeId);
+                packSelectedIntoSubCanvas();
+                onClose();
+              }}
+            >
+              <span className="inline-flex items-center gap-2"><Box size={13} /> 封装为子画布模块</span>
+            </button>
+          </>
         )}
 
         {doc.enableScenes !== false && (
@@ -230,6 +247,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
     const curCurve: EdgeCurve = edge.curve ?? 'orthogonal';
     return (
       <>
+        {onEditEdgeLabel && (
+          <button type="button" className={itemCls} onClick={() => { setMode('edit'); onEditEdgeLabel(edgeId); onClose(); }}>
+            <span className="inline-flex items-center gap-2 text-sky-300"><Type size={13} /> 原地编辑连线标签</span>
+            <span className="text-[10px] text-zinc-500">双击</span>
+          </button>
+        )}
         <button type="button" className={itemCls} onClick={() => { setMode('edit'); select('edge', edgeId); onClose(); }}>
           <span className="inline-flex items-center gap-2"><Pencil size={13} /> 编辑连线属性</span>
         </button>

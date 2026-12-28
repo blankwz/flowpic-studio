@@ -3,6 +3,9 @@ import { motion } from 'framer-motion';
 import { ArrowUpRight, Hand, Image as ImageIcon, Lock, Maximize2, Minimize2, Minus, MousePointer2, Plus } from 'lucide-react';
 import { STAGE_H, STAGE_W, resolveEffectiveNode, resolveSceneCamera } from '../engine/layout';
 import { buildEdgePath, getPortCoord, type Point } from '../engine/router';
+import { compressImageFile } from '../engine/imageCompress';
+import { parseMermaidToFlowPic } from '../engine/mermaid';
+import { parseFlowPicJSON } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
 import type { BorderStyle, EffectiveNode, FlowEdge, NodeAccent, NodeStatus, NodeType, PortSide } from '../schema/flowpic';
 import { FlowIcon } from './BrandIcons';
@@ -140,6 +143,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     updateNode,
     updateEdge,
     addNodeAt,
+    addImageNode,
+    createProject,
     moveOrResizeNode,
     moveNodesBatch,
     addEdge,
@@ -163,6 +168,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
   const [inlineSub, setInlineSub] = useState('');
   const [editingEdge, setEditingEdge] = useState<{ id: string; x: number; y: number } | null>(null);
   const [inlineEdgeLabel, setInlineEdgeLabel] = useState('');
+  const [fileDragActive, setFileDragActive] = useState(false);
   const [wireDraft, setWireDraft] = useState<WireDraft | null>(null);
   const [reconnectDraft, setReconnectDraft] = useState<ReconnectDraft | null>(null);
   const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null, spacings: [] });
@@ -781,15 +787,62 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
         if (mode === 'edit' && e.dataTransfer.types.includes('application/flowpic-node-type')) {
           e.preventDefault();
           e.dataTransfer.dropEffect = 'copy';
+          return;
+        }
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          if (!fileDragActive) setFileDragActive(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (fileDragActive && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setFileDragActive(false);
         }
       }}
       onDrop={(e) => {
-        if (mode !== 'edit') return;
+        setFileDragActive(false);
         const type = e.dataTransfer.getData('application/flowpic-node-type') as NodeType;
-        if (!type) return;
+        if (type && mode === 'edit') {
+          e.preventDefault();
+          const pt = clientToStage(e.clientX, e.clientY);
+          addNodeAt(type, pt.x, pt.y);
+          return;
+        }
+        const files = Array.from(e.dataTransfer.files ?? []);
+        if (files.length === 0) return;
         e.preventDefault();
-        const pt = clientToStage(e.clientX, e.clientY);
-        addNodeAt(type, pt.x, pt.y);
+        const file = files[0];
+        const lower = file.name.toLowerCase();
+        if (file.type.startsWith('image/')) {
+          compressImageFile(file)
+            .then((url) => addImageNode(url, file.name.replace(/\.[^.]+$/, '') || '导入图片'))
+            .catch(() => notify('读取拖入图片失败'));
+          return;
+        }
+        if (lower.endsWith('.json')) {
+          void file.text().then((txt) => {
+            const parsed = parseFlowPicJSON(txt);
+            if (!parsed.ok) notify(parsed.error);
+            else {
+              createProject('blank', parsed.data);
+              notify(`已导入项目：${parsed.data.title}`);
+            }
+          });
+          return;
+        }
+        if (lower.endsWith('.mmd') || lower.endsWith('.mermaid')) {
+          void file.text().then((txt) => {
+            const res = parseMermaidToFlowPic(txt, file.name.replace(/\.[^.]+$/, '') || 'Mermaid Diagram');
+            if (!res.ok) notify(res.error);
+            else {
+              createProject('blank', res.doc);
+              notify(`已从 ${file.name} 导入 Mermaid 架构图`);
+            }
+          });
+          return;
+        }
+        notify('支持拖入图片 (PNG/JPG/WebP)、.flowpic.json 或 .mmd 文件');
       }}
       onClick={() => {
         if (justFinishedDragRef.current) return;
@@ -1601,7 +1654,26 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
         </button>
       </div>
 
-      <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
+      {fileDragActive && (
+        <div className="pointer-events-none absolute inset-4 z-50 rounded-2xl border-2 border-dashed border-sky-400/70 bg-[#09090b]/80 backdrop-blur-sm flex items-center justify-center">
+          <div className="rounded-xl border border-white/15 bg-[#121216] px-5 py-3 text-center shadow-2xl">
+            <div className="text-sm font-semibold text-white">松手即可导入画布</div>
+            <div className="text-xs text-zinc-400 mt-1">支持图片截图 (PNG / JPG / WebP)、.flowpic.json 与 .mmd Mermaid 文件</div>
+          </div>
+        </div>
+      )}
+
+      <ContextMenu
+        menu={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onEditEdgeLabel={(edgeId) => {
+          const hit = renderedEdges.find((r) => r.edge.id === edgeId);
+          if (!hit) return;
+          select('edge', edgeId);
+          setEditingEdge({ id: edgeId, x: hit.lx, y: hit.ly });
+          setInlineEdgeLabel(hit.edge.label ?? '');
+        }}
+      />
     </section>
   );
 };

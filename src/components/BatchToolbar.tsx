@@ -24,6 +24,7 @@ export const BatchToolbar: React.FC = () => {
     doc,
     mode,
     selectedNodeIds,
+    setSelectedNodeIds,
     alignSelectedNodes,
     distributeSelectedNodes,
     packSelectedIntoSubCanvas,
@@ -33,10 +34,27 @@ export const BatchToolbar: React.FC = () => {
     runAutoLayout,
     spotlightSelectedNodes,
     deleteSelectedNodes,
+    notify,
   } = useFlowStore();
 
   if (mode !== 'edit' || selectedNodeIds.length < 2) return null;
   const scenesEnabled = doc.enableScenes !== false;
+  const firstSelected = doc.nodes.find((n) => n.id === selectedNodeIds[0]);
+
+  const selectSameType = () => {
+    if (!firstSelected) return;
+    const ids = doc.nodes.filter((n) => n.type === firstSelected.type).map((n) => n.id);
+    setSelectedNodeIds(ids);
+    notify(`已选中全部 ${ids.length} 个同类型节点`);
+  };
+
+  const selectSameAccent = () => {
+    if (!firstSelected) return;
+    const targetAccent = firstSelected.accent ?? 'neutral';
+    const ids = doc.nodes.filter((n) => (n.accent ?? 'neutral') === targetAccent).map((n) => n.id);
+    setSelectedNodeIds(ids);
+    notify(`已选中全部 ${ids.length} 个同配色节点`);
+  };
 
   const btnCls =
     'p-1.5 rounded-md text-zinc-300 hover:bg-white/10 hover:text-white transition-colors cursor-pointer disabled:opacity-30';
@@ -118,6 +136,22 @@ export const BatchToolbar: React.FC = () => {
         className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap"
       >
         <Wand2 size={12} /> 局部排版
+      </button>
+      <button
+        type="button"
+        title="按首选项快速选中画布中所有同类型节点"
+        onClick={selectSameType}
+        className="px-2 py-1 rounded-md text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
+      >
+        选同类型
+      </button>
+      <button
+        type="button"
+        title="按首选项快速选中画布中所有同配色节点"
+        onClick={selectSameAccent}
+        className="px-2 py-1 rounded-md text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
+      >
+        选同配色
       </button>
 
       {scenesEnabled && (

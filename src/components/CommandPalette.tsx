@@ -15,7 +15,14 @@ import {
 } from 'lucide-react';
 import type { FlowPicDocument } from '../schema/flowpic';
 import { useFlowStore, type NavCrumb } from '../store/useFlowStore';
-import { exportJSON, exportStagePNG, exportStageSVG, exportStandaloneHTML } from '../engine/exporter';
+import {
+  copyMermaidToClipboard,
+  copyStagePNGToClipboard,
+  exportJSON,
+  exportStagePNG,
+  exportStageSVG,
+  exportStandaloneHTML,
+} from '../engine/exporter';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -78,6 +85,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     fitViewportToNodes,
     toggleZenMode,
     toggleLockSelectedNodes,
+    wrapSelectedInGroup,
     copyNodeStyle,
     pasteNodeStyle,
     zenMode,
@@ -277,29 +285,65 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
+        id: 'act:wrap-group',
+        title: '为选中节点套入分组框',
+        subtitle: '按选中节点包围盒一键生成 Group Frame 并置于底层',
+        badge: 'Ctrl+G',
+        icon: <Box size={13} />,
+        run: () => {
+          wrapSelectedInGroup();
+          onClose();
+        },
+      },
+      {
+        id: 'act:copy-png',
+        title: '复制全图高清 PNG 到剪贴板',
+        subtitle: '按真实节点边界自动外扩留白，直接粘贴到文档或 IM',
+        icon: <ImageIcon size={13} />,
+        run: () => {
+          onClose();
+          if (!stageRef.current) return;
+          void copyStagePNGToClipboard(stageRef.current, doc, sceneIdx)
+            .then(() => notify('已复制高清 PNG 到剪贴板'))
+            .catch((err) => notify(err instanceof Error ? err.message : '复制 PNG 失败'));
+        },
+      },
+      {
+        id: 'act:copy-mermaid',
+        title: '复制 Mermaid 流程图源码',
+        subtitle: '自动转换节点、分组框与连线为 Mermaid 代码',
+        icon: <FileCode2 size={13} />,
+        run: () => {
+          onClose();
+          void copyMermaidToClipboard(doc)
+            .then(() => notify('已复制 Mermaid 源码到剪贴板'))
+            .catch(() => notify('复制 Mermaid 源码失败'));
+        },
+      },
+      {
         id: 'act:svg',
-        title: '导出当前分镜矢量 SVG',
-        subtitle: '无损缩放矢量图，适合贴入 PPT / Figma / 文档',
+        title: '导出完整矢量 SVG',
+        subtitle: '无损缩放全图矢量，适合贴入 PPT / Figma / 文档',
         icon: <FileCode2 size={13} />,
         run: () => {
           onClose();
           if (!stageRef.current) return;
           const sc = doc.scenes[sceneIdx];
-          void exportStageSVG(stageRef.current, doc.title, sc?.label ?? 'scene')
+          void exportStageSVG(stageRef.current, doc.title, sc?.label ?? 'scene', doc, sceneIdx)
             .then(() => notify('已导出矢量 SVG 文件'))
             .catch(() => notify('SVG 导出失败，请重试'));
         },
       },
       {
         id: 'act:png',
-        title: '导出当前分镜高清 PNG',
-        subtitle: '2x Retina 像素高清截图',
+        title: '导出完整高清 PNG',
+        subtitle: '2x Retina 无裁剪全图高清截图',
         icon: <ImageIcon size={13} />,
         run: () => {
           onClose();
           if (!stageRef.current) return;
           const sc = doc.scenes[sceneIdx];
-          void exportStagePNG(stageRef.current, doc.title, sc?.label ?? 'scene')
+          void exportStagePNG(stageRef.current, doc.title, sc?.label ?? 'scene', doc, sceneIdx)
             .then(() => notify('已导出高清 PNG 截图'))
             .catch(() => notify('PNG 导出失败，请重试'));
         },
@@ -361,6 +405,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setSceneIdx,
     runAutoLayout,
     resetViewport,
+    fitViewportToNodes,
+    toggleZenMode,
+    toggleLockSelectedNodes,
+    wrapSelectedInGroup,
+    copyNodeStyle,
+    pasteNodeStyle,
+    zenMode,
     setMode,
     notify,
     onClose,

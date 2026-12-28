@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Copy, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Copy, Maximize2, Pause, Play, Plus, Trash2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { FlowIcon } from './BrandIcons';
+
+const PLAY_SPEEDS = [2000, 3500, 5500] as const;
 
 export const SceneDock: React.FC = () => {
   const {
@@ -12,6 +14,9 @@ export const SceneDock: React.FC = () => {
     isPlaying,
     setSceneIdx,
     nextScene,
+    prevScene,
+    togglePlay,
+    updateDocMeta,
     addScene,
     updateCurrentScene,
     moveScene,
@@ -21,6 +26,8 @@ export const SceneDock: React.FC = () => {
   const [progress, setProgress] = useState(0);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [draftLabel, setDraftLabel] = useState('');
+  const [idleHidden, setIdleHidden] = useState(false);
+  const [dockHovered, setDockHovered] = useState(false);
   const progressRef = useRef(0);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
@@ -56,7 +63,42 @@ export const SceneDock: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [scenesEnabled, isPlaying, mode, doc.scenes.length, doc.autoPlayMs, nextScene]);
 
+  useEffect(() => {
+    if (mode !== 'present') {
+      setIdleHidden(false);
+      return;
+    }
+    let timer = window.setTimeout(() => setIdleHidden(true), 2500);
+    const wake = () => {
+      setIdleHidden(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdleHidden(true), 2500);
+    };
+    window.addEventListener('pointermove', wake);
+    window.addEventListener('keydown', wake);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointermove', wake);
+      window.removeEventListener('keydown', wake);
+    };
+  }, [mode]);
+
   if (!scenesEnabled || zenMode) return null;
+
+  const currentSpeed = doc.autoPlayMs ?? 3500;
+  const cycleSpeed = () => {
+    const idx = PLAY_SPEEDS.findIndex((s) => Math.abs(s - currentSpeed) < 300);
+    const next = PLAY_SPEEDS[(idx + 1) % PLAY_SPEEDS.length];
+    updateDocMeta({ autoPlayMs: next });
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      void document.exitFullscreen().catch(() => {});
+    }
+  };
 
   const commitRename = () => {
     if (editingIdx !== null && draftLabel.trim()) {
@@ -67,9 +109,11 @@ export const SceneDock: React.FC = () => {
 
   return (
     <div
+      onMouseEnter={() => setDockHovered(true)}
+      onMouseLeave={() => setDockHovered(false)}
       className={`fixed bottom-4 z-30 w-max max-w-[calc(100vw-24px)] -translate-x-1/2 transition-all duration-300 ${
         mode === 'edit' ? 'left-[calc(50%-150px)]' : 'left-1/2'
-      }`}
+      } ${mode === 'present' && idleHidden && !dockHovered ? 'opacity-20 hover:opacity-100' : 'opacity-100'}`}
     >
       <div className="relative overflow-hidden rounded-[14px] border border-white/10 bg-[#111115]/93 px-3 pt-2 pb-2.5 shadow-[0_16px_48px_rgba(0,0,0,0.68)] backdrop-blur-xl flex flex-col items-center gap-2">
         <div className="flex items-center justify-center gap-0.5 flex-nowrap overflow-x-auto max-w-full no-scrollbar">
@@ -165,6 +209,50 @@ export const SceneDock: React.FC = () => {
             >
               <Plus size={12} /> 新建分镜
             </button>
+          )}
+          {mode === 'present' && (
+            <div className="ml-1.5 pl-1.5 border-l border-white/10 inline-flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                title="上一镜 (←)"
+                onClick={prevScene}
+                className="p-1.5 rounded-md text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <ChevronLeft size={13} />
+              </button>
+              <button
+                type="button"
+                title={isPlaying ? '暂停自动播放 (Space)' : '继续自动播放 (Space)'}
+                onClick={togglePlay}
+                className="p-1.5 rounded-md text-zinc-200 bg-white/10 hover:bg-white/18 cursor-pointer"
+              >
+                {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+              </button>
+              <button
+                type="button"
+                title="下一镜 (→)"
+                onClick={nextScene}
+                className="p-1.5 rounded-md text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <ChevronRight size={13} />
+              </button>
+              <button
+                type="button"
+                title="切换演示自动播放间隔"
+                onClick={cycleSpeed}
+                className="px-1.5 py-1 rounded-md text-[10.5px] font-mono text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer tabular-nums"
+              >
+                {(currentSpeed / 1000).toFixed(1)}s
+              </button>
+              <button
+                type="button"
+                title="全屏演示 (F)"
+                onClick={toggleFullscreen}
+                className="p-1.5 rounded-md text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <Maximize2 size={12} />
+              </button>
+            </div>
           )}
         </div>
 

@@ -25,7 +25,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
-import { copyStagePNGToClipboard, exportJSON, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
+import { copyMermaidToClipboard, copyStagePNGToClipboard, exportJSON, exportMermaidFile, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
 
 interface TopBarProps {
@@ -334,6 +334,21 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
               </button>
               <button type="button" onClick={() => { setExportOpen(false); exportStandaloneHTML(doc); notify('已导出独立可播放 HTML'); }} className={menuItemCls}>
                 独立演示 HTML
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExportOpen(false);
+                  void copyMermaidToClipboard(doc)
+                    .then(() => notify('已复制 Mermaid 流程图源码到剪贴板'))
+                    .catch(() => notify('复制 Mermaid 源码失败'));
+                }}
+                className={menuItemCls}
+              >
+                复制 Mermaid 源码
+              </button>
+              <button type="button" onClick={() => { setExportOpen(false); exportMermaidFile(doc); notify('已导出 .mmd Mermaid 文件'); }} className={menuItemCls}>
+                下载 Mermaid (.mmd)
               </button>
               <button type="button" onClick={() => { setExportOpen(false); exportJSON(doc); notify('已导出 .flowpic.json'); }} className={menuItemCls}>
                 FlowPic JSON 源码
