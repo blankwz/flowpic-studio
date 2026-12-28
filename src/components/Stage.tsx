@@ -787,8 +787,17 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
               const isDragging = draggingIds.has(node.id);
               const isInlineEditing = editingNodeId === node.id;
               const isFocus = node.vis === 'focus';
+              const showHiddenGhost = scenesEnabled && mode === 'edit' && (inspectorTab === 'scene' || spotlightBrush);
               const opacity =
-                node.vis === 'hidden' ? 0 : node.vis === 'dim' ? 0.14 : node.vis === 'context' ? 0.78 : 1;
+                node.vis === 'hidden'
+                  ? showHiddenGhost
+                    ? 0.24
+                    : 0
+                  : node.vis === 'dim'
+                    ? 0.14
+                    : node.vis === 'context'
+                      ? 0.78
+                      : 1;
 
               const baseRing = isWireHover
                 ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
@@ -840,7 +849,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                   }}
                   className={[
                     'group/node absolute',
-                    node.vis === 'hidden' ? 'pointer-events-none' : 'pointer-events-auto',
+                    node.vis === 'hidden' && !showHiddenGhost ? 'pointer-events-none' : 'pointer-events-auto',
                     isHandMode
                       ? 'cursor-grab'
                       : node.type === 'subcanvas'

@@ -123,13 +123,14 @@ function setNestedDoc(root: FlowPicDocument, path: NavCrumb[], nextDoc: FlowPicD
   };
 }
 
-function createStarterSubDoc(title: string): FlowPicDocument {
+function createStarterSubDoc(title: string, enableScenes?: boolean): FlowPicDocument {
   return {
     version: '1.0',
     title,
     subtitle: '子画布模块 · Sub-Canvas',
     logo: 'layers',
     autoPlayMs: 3600,
+    enableScenes,
     nodes: [
       { id: `sn_${Date.now()}_1`, type: 'card', title: '子模块入口', subtitle: '按 Esc 或点击顶部面包屑返回上级', icon: 'layers', accent: 'neutral', borderStyle: 'solid', status: 'none', x: 504, y: 220, w: 272, h: 64 },
     ],
@@ -499,7 +500,7 @@ export const useFlowStore = create<FlowState>()(
         let subDoc = node.subDoc;
         let nextProjects = projects;
         if (!subDoc) {
-          subDoc = createStarterSubDoc(node.title);
+          subDoc = createStarterSubDoc(node.title, doc.enableScenes);
           const updatedCur = {
             ...doc,
             nodes: doc.nodes.map((n) => (n.id === nodeId ? { ...n, type: 'subcanvas' as const, subDoc } : n)),
@@ -619,6 +620,7 @@ export const useFlowStore = create<FlowState>()(
           subtitle: `封装自 ${pickedNodes.length} 个节点的子画布`,
           logo: 'box',
           autoPlayMs: 3600,
+          enableScenes: doc.enableScenes,
           nodes: innerNodes,
           edges: JSON.parse(JSON.stringify(internalEdges)),
           scenes: [

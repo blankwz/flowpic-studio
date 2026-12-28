@@ -94,21 +94,26 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
       recorderRef.current?.stop();
       return;
     }
+    const prevMode = mode;
     try {
-      setMode('present');
-      setSceneIdx(0);
+      if (scenesEnabled) {
+        setMode('present');
+        setSceneIdx(0);
+      }
       const ctrl = await startPresentationRecording(doc.title, () => {
         setRecording(false);
         recorderRef.current = null;
+        if (!scenesEnabled) setMode(prevMode);
         notify('演示视频已保存为 .webm');
       });
       if (ctrl) {
         recorderRef.current = ctrl;
         setRecording(true);
-        setPlaying(true);
+        if (scenesEnabled) setPlaying(true);
         notify('已开始 60fps 录制，点击顶部「停止录制」即可下载');
       }
     } catch (err) {
+      if (!scenesEnabled) setMode(prevMode);
       notify(err instanceof Error ? err.message : '已取消录制');
     }
   };

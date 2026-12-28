@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import {
   Clapperboard,
   Copy,
@@ -17,6 +17,7 @@ import { parseFlowPicJSON, type FlowPicDocument } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
 
 const MiniTopologyPreview: React.FC<{ doc: FlowPicDocument }> = ({ doc }) => {
+  const patternId = useId();
   const { nodes, edges, bounds, scale } = useMemo(() => {
     const W = 280;
     const H = 136;
@@ -64,11 +65,11 @@ const MiniTopologyPreview: React.FC<{ doc: FlowPicDocument }> = ({ doc }) => {
   return (
     <svg viewBox="0 0 280 136" className="w-full h-32 block bg-[#0a0a0d] border-b border-white/[0.06]">
       <defs>
-        <pattern id="fp-home-dots" width="12" height="12" patternUnits="userSpaceOnUse">
+        <pattern id={patternId} width="12" height="12" patternUnits="userSpaceOnUse">
           <circle cx="1.5" cy="1.5" r="0.6" fill="rgba(255,255,255,0.08)" />
         </pattern>
       </defs>
-      <rect width="280" height="136" fill="url(#fp-home-dots)" />
+      <rect width="280" height="136" fill={`url(#${patternId})`} />
       {edges.map((e) => (
         <line
           key={e.id}
