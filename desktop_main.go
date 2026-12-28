@@ -9,6 +9,8 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +27,8 @@ const (
 	defaultPort = 17389
 	healthPath  = "/__flowpic_health"
 	ssePath     = "/__flowpic_sse"
-	healthToken = "flowpic-studio-v1.2.0"
+	magpieProxy = "/__magpie/"
+	healthToken = "flowpic-studio-v1.3.0"
 )
 
 const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`
@@ -146,6 +149,39 @@ func registerSafeMimeTypes() {
 	_ = mime.AddExtensionType(".wasm", "application/wasm")
 }
 
+func handleMagpieProxy(w http.ResponseWriter, r *http.Request) {
+	rawTarget := strings.TrimSpace(r.Header.Get("X-Magpie-Target"))
+	if rawTarget == "" {
+		rawTarget = "http://127.0.0.1:3425"
+	}
+	parsed, err := url.Parse(rawTarget)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		http.Error(w, "invalid magpie target", http.StatusBadRequest)
+		return
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		http.Error(w, "magpie proxy only allows localhost targets", http.StatusForbidden)
+		return
+	}
+	trimmedPath := "/" + strings.TrimPrefix(r.URL.Path, magpieProxy)
+	proxy := httputil.NewSingleHostReverseProxy(parsed)
+	origDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		origDirector(req)
+		req.URL.Path = trimmedPath
+		req.URL.RawQuery = r.URL.RawQuery
+		req.Host = parsed.Host
+		req.Header.Del("X-Magpie-Target")
+	}
+	proxy.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, proxyErr error) {
+		rw.Header().Set("Content-Type", "application/json; charset=utf-8")
+		rw.WriteHeader(http.StatusBadGateway)
+		_, _ = rw.Write([]byte(fmt.Sprintf(`{"error":{"message":"无法连接本地 Magpie (%s): %s"}}`, parsed.Host, proxyErr.Error())))
+	}
+	proxy.ServeHTTP(w, r)
+}
+
 func buildHandler(tracker *lifecycleTracker) http.Handler {
 	sub, err := fs.Sub(embeddedDist, "dist")
 	if err != nil {
@@ -161,6 +197,10 @@ func buildHandler(tracker *lifecycleTracker) http.Handler {
 	fileServer := http.FileServer(http.FS(sub))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, magpieProxy) {
+			handleMagpieProxy(w, r)
+			return
+		}
 		switch r.URL.Path {
 		case "/favicon.ico":
 			w.WriteHeader(http.StatusNoContent)

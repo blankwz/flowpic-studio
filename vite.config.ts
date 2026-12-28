@@ -13,6 +13,13 @@ export default defineConfig({
   server: {
     port: 5178,
     open: false,
+    proxy: {
+      '/__magpie': {
+        target: 'http://127.0.0.1:3425',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/__magpie/, ''),
+      },
+    },
   },
   build: {
     rollupOptions: {

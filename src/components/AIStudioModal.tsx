@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Check, Copy, Loader2, Sparkles, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Cpu, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
+import { AI_SKILLS, buildSkillSystemPrompt, buildSkillUserPrompt } from '../data/aiSkills';
 import { PRESET_CATALOG } from '../data/presets';
 import { parseMermaidToFlowPic } from '../engine/mermaid';
-import { buildAIPrompt, parseFlowPicJSON } from '../schema/flowpic';
+import { parseFlowPicJSON } from '../schema/flowpic';
 import { loadAIConfig, saveAIConfig, useFlowStore, type AIConfig } from '../store/useFlowStore';
 
 interface AIStudioModalProps {
@@ -12,6 +13,12 @@ interface AIStudioModalProps {
 
 type ModalTab = 'generate' | 'prompt' | 'mermaid' | 'json' | 'presets';
 
+interface MagpieModelItem {
+  id: string;
+  label: string;
+  group: string;
+}
+
 const SAMPLE_MERMAID = `graph TD
   Start([用户下单]) --> GW[API 网关]
   GW --> Auth{风控校验?}
@@ -20,10 +27,20 @@ const SAMPLE_MERMAID = `graph TD
   Order ==> DB[(PostgreSQL)]
   Order --> MQ[Kafka 事件总线]`;
 
+function classifyMagpieModel(id: string, displayName?: string, ownedBy?: string): MagpieModelItem {
+  const label = displayName && displayName !== id ? `${displayName} (${id})` : id;
+  if (id.startsWith('auto/')) return { id, label, group: '智能路由组 (auto/*)' };
+  if (id.startsWith('omlx/')) return { id, label, group: '本地模型 (oMLX)' };
+  if (id.startsWith('our-free-model/')) return { id, label, group: '免费模型池' };
+  if (ownedBy) return { id, label, group: `直连通道 (${ownedBy})` };
+  return { id, label, group: '其他模型' };
+}
+
 export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) => {
   const { doc, setDoc, createProject, notify } = useFlowStore();
   const [tab, setTab] = useState<ModalTab>('generate');
   const [topic, setTopic] = useState('个人多端 AI 智能体工作流');
+  const [extraNotes, setExtraNotes] = useState('');
   const [mermaidText, setMermaidText] = useState(SAMPLE_MERMAID);
   const [mermaidTitle, setMermaidTitle] = useState('订单风控与交易流程');
   const [jsonText, setJsonText] = useState('');
@@ -33,45 +50,138 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
   const [aiCfg, setAiCfg] = useState<AIConfig>(loadAIConfig);
   const [generating, setGenerating] = useState(false);
 
+  // Local Magpie live model discovery
+  const [magpieModels, setMagpieModels] = useState<MagpieModelItem[]>([]);
+  const [magpieStatus, setMagpieStatus] = useState<'idle' | 'loading' | 'online' | 'offline'>('idle');
+  const [modelFilter, setModelFilter] = useState('');
+
+  const activeSkill = useMemo(
+    () => AI_SKILLS.find((s) => s.id === aiCfg.skillId) ?? AI_SKILLS[0],
+    [aiCfg.skillId]
+  );
+
+  const updateCfg = useCallback((patch: Partial<AIConfig>) => {
+    setAiCfg((prev) => {
+      const next = { ...prev, ...patch };
+      saveAIConfig(next);
+      return next;
+    });
+  }, []);
+
+  const fetchMagpieModels = useCallback(async (targetUrl: string) => {
+    setMagpieStatus('loading');
+    const cleanTarget = targetUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+    const endpoints: { url: string; headers?: Record<string, string> }[] = [
+      { url: '/__magpie/v1/models', headers: { 'X-Magpie-Target': cleanTarget } },
+      { url: `${cleanTarget}/v1/models` },
+    ];
+    for (const ep of endpoints) {
+      try {
+        const res = await fetch(ep.url, { headers: ep.headers });
+        if (!res.ok) continue;
+        const json = await res.json();
+        const rawList = Array.isArray(json?.data) ? json.data : [];
+        if (rawList.length > 0) {
+          const parsed: MagpieModelItem[] = rawList.map((m: { id: string; display_name?: string; name?: string; owned_by?: string }) =>
+            classifyMagpieModel(m.id, m.display_name || m.name, m.owned_by)
+          );
+          setMagpieModels(parsed);
+          setMagpieStatus('online');
+          setAiCfg((prev) => {
+            if (!parsed.some((p) => p.id === prev.model)) {
+              const preferred = parsed.find((p) => p.id.startsWith('auto/')) ?? parsed[0];
+              const next = { ...prev, model: preferred.id };
+              saveAIConfig(next);
+              return next;
+            }
+            return prev;
+          });
+          return;
+        }
+      } catch {
+        // try next endpoint
+      }
+    }
+    setMagpieStatus('offline');
+  }, []);
+
   useEffect(() => {
     if (open) {
       setJsonText(JSON.stringify(doc, null, 2));
       setError(null);
+      if (aiCfg.provider === 'magpie') {
+        void fetchMagpieModels(aiCfg.magpieUrl);
+      }
     }
-  }, [open, doc]);
+  }, [open, doc, aiCfg.provider, aiCfg.magpieUrl, fetchMagpieModels]);
+
+  const groupedModels = useMemo(() => {
+    const q = modelFilter.trim().toLowerCase();
+    const filtered = q
+      ? magpieModels.filter((m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q))
+      : magpieModels;
+    const map = new Map<string, MagpieModelItem[]>();
+    filtered.forEach((m) => {
+      const list = map.get(m.group) ?? [];
+      list.push(m);
+      map.set(m.group, list);
+    });
+    return Array.from(map.entries());
+  }, [magpieModels, modelFilter]);
 
   if (!open) return null;
 
-  const updateCfg = (patch: Partial<AIConfig>) => {
-    const next = { ...aiCfg, ...patch };
-    setAiCfg(next);
-    saveAIConfig(next);
-  };
+  const fullPrompt = buildSkillUserPrompt(topic, activeSkill, extraNotes);
 
   const handleDirectGenerate = async () => {
-    if (!aiCfg.apiKey.trim()) {
-      setError('请先填写 API Key，或切换到「复制 AI 提示词」免 Key 使用任意网页 AI。');
+    const isMagpie = aiCfg.provider === 'magpie';
+    if (!isMagpie && !aiCfg.apiKey.trim()) {
+      setError('请先填写 API Key，或切换为「本地 Magpie（免 Key）」/「复制 Skill 提示词」。');
       return;
     }
     setGenerating(true);
     setError(null);
     try {
-      const endpoint = `${aiCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiCfg.apiKey.trim()}` },
-        body: JSON.stringify({
-          model: aiCfg.model.trim() || 'gpt-4o-mini',
-          temperature: 0.3,
-          messages: [
-            { role: 'system', content: 'You are a senior systems architect. Output ONLY valid FlowPic v1.0 JSON.' },
-            { role: 'user', content: buildAIPrompt(topic) },
-          ],
-        }),
+      const cleanMagpie = aiCfg.magpieUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+      const bodyStr = JSON.stringify({
+        model: aiCfg.model.trim() || (isMagpie ? 'auto/gemini-4-neon' : 'gpt-4o-mini'),
+        temperature: 0.25,
+        messages: [
+          { role: 'system', content: buildSkillSystemPrompt(activeSkill) },
+          { role: 'user', content: fullPrompt },
+        ],
       });
+
+      let res: Response | null = null;
+      if (isMagpie) {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'X-Magpie-Target': cleanMagpie,
+        };
+        if (aiCfg.apiKey.trim()) headers.Authorization = `Bearer ${aiCfg.apiKey.trim()}`;
+        try {
+          res = await fetch('/__magpie/v1/chat/completions', { method: 'POST', headers, body: bodyStr });
+          if (res.status === 404) res = null;
+        } catch {
+          res = null;
+        }
+        if (!res) {
+          const directHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (aiCfg.apiKey.trim()) directHeaders.Authorization = `Bearer ${aiCfg.apiKey.trim()}`;
+          res = await fetch(`${cleanMagpie}/v1/chat/completions`, { method: 'POST', headers: directHeaders, body: bodyStr });
+        }
+      } else {
+        const endpoint = `${aiCfg.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiCfg.apiKey.trim()}` },
+          body: bodyStr,
+        });
+      }
+
       if (!res.ok) {
         const txt = await res.text();
-        throw new Error(`HTTP ${res.status}: ${txt.slice(0, 180)}`);
+        throw new Error(`HTTP ${res.status}: ${txt.slice(0, 220)}`);
       }
       const data = await res.json();
       const content: string = data?.choices?.[0]?.message?.content ?? '';
@@ -84,9 +194,9 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
       }
       createProject('blank', parsed.data);
       onClose();
-      notify('AI 已新建画布并完成自动排版');
+      notify(`已通过「${activeSkill.name}」生成画布并完成排版`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '请求失败，请检查 Base URL 与跨域配置');
+      setError(err instanceof Error ? err.message : '请求失败，请检查本地 Magpie 是否已启动或 Base URL 配置');
     } finally {
       setGenerating(false);
     }
@@ -118,14 +228,53 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
   };
 
   const handleCopyPrompt = () => {
-    navigator.clipboard?.writeText(buildAIPrompt(topic));
+    navigator.clipboard?.writeText(fullPrompt);
     setCopied(true);
-    notify('已复制 AI 绘图提示词');
+    notify(`已复制「${activeSkill.name}」完整 Skill 提示词`);
     setTimeout(() => setCopied(false), 1800);
   };
 
   const inputCls =
     'w-full rounded-lg border border-white/10 bg-[#09090b] px-3 py-2 text-xs text-zinc-100 outline-none focus:border-sky-400/70';
+
+  const renderSkillSelector = () => (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between">
+        <label className="text-xs font-medium text-zinc-300">选择内置绘图 Skill（决定拓扑规则与分镜节奏）</label>
+        <span className="text-[10.5px] text-zinc-500">当前：{activeSkill.name}</span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {AI_SKILLS.map((sk) => {
+          const active = sk.id === activeSkill.id;
+          return (
+            <button
+              key={sk.id}
+              type="button"
+              onClick={() => {
+                updateCfg({ skillId: sk.id });
+                if (!topic.trim() || AI_SKILLS.some((x) => x.sampleTopic === topic)) {
+                  setTopic(sk.sampleTopic);
+                }
+              }}
+              className={`text-left rounded-xl border p-2.5 transition-all cursor-pointer flex flex-col gap-1 ${
+                active
+                  ? 'border-white/65 bg-white/[0.08] text-white'
+                  : 'border-white/10 bg-[#0b0b0e] text-zinc-300 hover:border-white/25 hover:bg-white/[0.04]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-semibold truncate">{sk.name}</span>
+                <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-mono shrink-0 ${active ? 'bg-white text-[#09090b]' : 'bg-white/8 text-zinc-400'}`}>
+                  {sk.tag}
+                </span>
+              </div>
+              <div className="text-[10.5px] text-zinc-400 leading-snug line-clamp-2">{sk.summary}</div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   return (
     <div onClick={onClose} className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
@@ -133,7 +282,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Sparkles size={15} />
-            <span>AI 出图 · Mermaid 转换 · JSON · 模板库</span>
+            <span>AI 建图 · 本地 Magpie · 内置 Skills · Mermaid · 模板库</span>
           </div>
           <button type="button" onClick={onClose} className="p-1 rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer">
             <X size={16} />
@@ -142,8 +291,8 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
 
         <div className="flex gap-1 px-5 pt-2.5 border-b border-white/10 overflow-x-auto no-scrollbar">
           {([
-            ['generate', 'AI 直出 (BYOK)'],
-            ['prompt', '复制 AI 提示词'],
+            ['generate', 'AI 直出 (Magpie / API)'],
+            ['prompt', '内置 Skill 提示词'],
             ['mermaid', '导入 Mermaid'],
             ['json', 'JSON 源码'],
             ['presets', `${PRESET_CATALOG.length} 大模板库`],
@@ -164,30 +313,155 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-3.5">
           {tab === 'generate' && (
             <>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs text-zinc-400">描述你想画的架构或流程（将自动新建独立画布）</label>
-                <textarea rows={3} className={inputCls} value={topic} onChange={(e) => setTopic(e.target.value)} />
+              {/* Provider Switch: Local Magpie vs Custom OpenAI API */}
+              <div className="rounded-xl border border-white/10 bg-[#0b0b0e] p-3 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="inline-flex rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => updateCfg({ provider: 'magpie' })}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                        aiCfg.provider === 'magpie' ? 'bg-white text-[#09090b]' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Cpu size={12} /> 本地 Magpie 网关
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateCfg({ provider: 'custom' })}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                        aiCfg.provider === 'custom' ? 'bg-white text-[#09090b]' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      自定义 API (BYOK)
+                    </button>
+                  </div>
+
+                  {aiCfg.provider === 'magpie' && (
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            magpieStatus === 'online'
+                              ? 'bg-emerald-400'
+                              : magpieStatus === 'loading'
+                                ? 'bg-amber-400 animate-pulse'
+                                : 'bg-zinc-600'
+                          }`}
+                        />
+                        {magpieStatus === 'online'
+                          ? `Magpie 已连接 · ${magpieModels.length} 个模型`
+                          : magpieStatus === 'loading'
+                            ? '正在检测本地 Magpie...'
+                            : '未检测到本地 Magpie'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void fetchMagpieModels(aiCfg.magpieUrl)}
+                        className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/5 px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                      >
+                        <RefreshCw size={11} className={magpieStatus === 'loading' ? 'animate-spin' : ''} /> 刷新
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {aiCfg.provider === 'magpie' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <div className="sm:col-span-4 flex flex-col gap-1">
+                      <label className="text-[10.5px] text-zinc-400">Magpie 本地地址</label>
+                      <input
+                        className={inputCls}
+                        value={aiCfg.magpieUrl}
+                        onChange={(e) => updateCfg({ magpieUrl: e.target.value })}
+                        placeholder="http://127.0.0.1:3425"
+                      />
+                    </div>
+                    <div className="sm:col-span-3 flex flex-col gap-1">
+                      <label className="text-[10.5px] text-zinc-400">筛选模型</label>
+                      <input
+                        className={inputCls}
+                        value={modelFilter}
+                        onChange={(e) => setModelFilter(e.target.value)}
+                        placeholder="如 gemini / glm / qwen"
+                      />
+                    </div>
+                    <div className="sm:col-span-5 flex flex-col gap-1">
+                      <label className="text-[10.5px] text-zinc-400">选择 Magpie 模型</label>
+                      {magpieModels.length > 0 ? (
+                        <select
+                          className={inputCls}
+                          value={aiCfg.model}
+                          onChange={(e) => updateCfg({ model: e.target.value })}
+                        >
+                          {groupedModels.map(([groupName, items]) => (
+                            <optgroup key={groupName} label={groupName}>
+                              {items.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          className={inputCls}
+                          value={aiCfg.model}
+                          onChange={(e) => updateCfg({ model: e.target.value })}
+                          placeholder="auto/gemini-4-neon"
+                        />
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10.5px] text-zinc-400">API Base URL (OpenAI 兼容)</label>
+                      <input className={inputCls} value={aiCfg.baseUrl} onChange={(e) => updateCfg({ baseUrl: e.target.value })} />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10.5px] text-zinc-400">Model 模型名</label>
+                      <input className={inputCls} value={aiCfg.model} onChange={(e) => updateCfg({ model: e.target.value })} />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10.5px] text-zinc-400">API Key（仅存本机）</label>
+                      <input type="password" className={inputCls} value={aiCfg.apiKey} onChange={(e) => updateCfg({ apiKey: e.target.value })} placeholder="sk-..." />
+                    </div>
+                  </div>
+                )}
               </div>
+
+              {renderSkillSelector()}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] text-zinc-400">API Base URL (OpenAI 兼容)</label>
-                  <input className={inputCls} value={aiCfg.baseUrl} onChange={(e) => updateCfg({ baseUrl: e.target.value })} />
+                <div className="sm:col-span-2 flex flex-col gap-1">
+                  <label className="text-xs text-zinc-400">画布主题（描述核心系统、业务流程或组件）</label>
+                  <textarea rows={2} className={inputCls} value={topic} onChange={(e) => setTopic(e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-[11px] text-zinc-400">Model 模型名</label>
-                  <input className={inputCls} value={aiCfg.model} onChange={(e) => updateCfg({ model: e.target.value })} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] text-zinc-400">API Key（仅存本机浏览器）</label>
-                  <input type="password" className={inputCls} value={aiCfg.apiKey} onChange={(e) => updateCfg({ apiKey: e.target.value })} placeholder="sk-..." />
+                  <label className="text-xs text-zinc-400">补充约束（可选）</label>
+                  <textarea
+                    rows={2}
+                    className={inputCls}
+                    value={extraNotes}
+                    onChange={(e) => setExtraNotes(e.target.value)}
+                    placeholder="如：突出双活容灾、包含 Redis 缓存击穿降级"
+                  />
                 </div>
               </div>
+
               {error && <div className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</div>}
               <div className="flex items-center justify-between pt-1">
-                <span className="text-[11px] text-zinc-500">生成结果经 Zod 校验，自动调用 Dagre 层次排版。</span>
-                <button type="button" disabled={generating} onClick={handleDirectGenerate} className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-4 py-2 text-xs font-semibold hover:bg-zinc-200 disabled:opacity-60 cursor-pointer">
+                <span className="text-[11px] text-zinc-500">自动注入 Skill 强约束与图标白名单，生成后经 Zod 校验并自动层次排版。</span>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={handleDirectGenerate}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-4 py-2 text-xs font-semibold hover:bg-zinc-200 disabled:opacity-60 cursor-pointer shrink-0"
+                >
                   {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                  <span>{generating ? '生成中...' : '生成并新建画布'}</span>
+                  <span>{generating ? '生成中...' : '立即生成画布'}</span>
                 </button>
               </div>
             </>
@@ -195,15 +469,16 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
 
           {tab === 'prompt' && (
             <>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs text-zinc-400">想让 AI 画什么主题？</label>
+              {renderSkillSelector()}
+              <div className="flex flex-col gap-1">
+                <label className="text-xs text-zinc-400">主题</label>
                 <input className={inputCls} value={topic} onChange={(e) => setTopic(e.target.value)} />
               </div>
-              <textarea readOnly rows={11} className={`${inputCls} font-mono text-[11.5px] leading-relaxed`} value={buildAIPrompt(topic)} />
+              <textarea readOnly rows={11} className={`${inputCls} font-mono text-[11px] leading-relaxed`} value={fullPrompt} />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={handleCopyPrompt} className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-3.5 py-2 text-xs font-semibold hover:bg-zinc-200 cursor-pointer">
                   {copied ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copied ? '已复制' : '一键复制提示词'}</span>
+                  <span>{copied ? '已复制' : '一键复制完整 Skill 提示词'}</span>
                 </button>
                 <button type="button" onClick={() => setTab('json')} className="rounded-lg border border-white/12 bg-white/5 px-3.5 py-2 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
                   去粘贴 JSON

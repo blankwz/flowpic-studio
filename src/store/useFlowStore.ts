@@ -22,9 +22,12 @@ export interface NavCrumb {
 }
 
 export interface AIConfig {
+  provider: 'magpie' | 'custom';
+  magpieUrl: string;
   baseUrl: string;
   apiKey: string;
   model: string;
+  skillId: string;
 }
 
 function loadInitialProjects(): { projects: ProjectEntry[]; activeId: string } {
@@ -98,13 +101,31 @@ function persistProjects(projects: ProjectEntry[], activeId: string) {
 }
 
 export function loadAIConfig(): AIConfig {
+  const fallback: AIConfig = {
+    provider: 'magpie',
+    magpieUrl: 'http://127.0.0.1:3425',
+    baseUrl: 'https://api.openai.com/v1',
+    apiKey: '',
+    model: 'auto/gemini-4-neon',
+    skillId: 'system-arch',
+  };
   try {
     const raw = localStorage.getItem(AI_CFG_KEY);
-    if (raw) return JSON.parse(raw) as AIConfig;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AIConfig>;
+      return {
+        provider: parsed.provider === 'custom' ? 'custom' : 'magpie',
+        magpieUrl: parsed.magpieUrl || fallback.magpieUrl,
+        baseUrl: parsed.baseUrl || fallback.baseUrl,
+        apiKey: parsed.apiKey ?? '',
+        model: parsed.model || fallback.model,
+        skillId: parsed.skillId || fallback.skillId,
+      };
+    }
   } catch {
     // ignore
   }
-  return { baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' };
+  return fallback;
 }
 
 export function saveAIConfig(cfg: AIConfig) {
@@ -250,12 +271,16 @@ interface FlowState {
   deleteProject: (projectId: string) => void;
 
   // Optional Scenes & Director Spotlight
+  spotlightBrushTarget: NodeVisibility | 'toggle';
   toggleScenesEnabled: (enabled?: boolean) => void;
   toggleSpotlightBrush: () => void;
+  setSpotlightBrushTarget: (target: NodeVisibility | 'toggle') => void;
   setSceneBackdrop: (backdrop: SceneBackdrop) => void;
   spotlightSelectedNodes: (backdrop?: SceneBackdrop) => void;
   spotlightWithNeighbors: (nodeId: string, backdrop?: SceneBackdrop) => void;
   cycleNodeSpotlight: (nodeId: string) => void;
+  autoGenerateScenes: () => void;
+  fitGroupToChildren: (groupId: string) => void;
 
   // Document mutations
   setDoc: (next: FlowPicDocument, resetScene?: boolean) => void;
@@ -333,6 +358,7 @@ export const useFlowStore = create<FlowState>()(
       mode: bootDoc.enableScenes === false ? 'edit' : 'present',
       activeTool: 'select',
       spotlightBrush: false,
+      spotlightBrushTarget: 'toggle',
       zenMode: false,
       isPlaying: bootDoc.enableScenes !== false,
       selectedType: null,
@@ -1371,14 +1397,146 @@ export const useFlowStore = create<FlowState>()(
         get().notify(`已点亮核心节点及 ${focusSet.size - 1} 个上下游关联节点`);
       },
 
+      setSpotlightBrushTarget: (target) => set({ spotlightBrushTarget: target }),
+
       cycleNodeSpotlight: (nodeId) => {
-        const { doc, sceneIdx } = get();
+        const { doc, sceneIdx, spotlightBrushTarget } = get();
         const cur = doc.scenes[sceneIdx];
         if (!cur) return;
-        const order: NodeVisibility[] = ['focus', 'context', 'dim', 'hidden'];
+        if (spotlightBrushTarget !== 'toggle') {
+          get().setSceneNodeState(nodeId, spotlightBrushTarget);
+          return;
+        }
         const curVis: NodeVisibility = cur.states?.[nodeId] ?? 'context';
-        const nextVis = order[(order.indexOf(curVis) + 1) % order.length];
+        const bg: NodeVisibility = cur.backdrop ?? 'dim';
+        const nextVis: NodeVisibility = curVis === 'focus' ? bg : 'focus';
         get().setSceneNodeState(nodeId, nextVis);
+      },
+
+      autoGenerateScenes: () => {
+        const { doc, projects, activeProjectId, navPath } = get();
+        const nonGroups = doc.nodes.filter((n) => n.type !== 'group');
+        if (nonGroups.length === 0) {
+          get().notify('画布中还没有可编排的节点');
+          return;
+        }
+        const groups = doc.nodes.filter((n) => n.type === 'group');
+        const allContext: Record<string, NodeVisibility> = {};
+        doc.nodes.forEach((n) => { allContext[n.id] = 'context'; });
+
+        const generated: FlowScene[] = [
+          {
+            id: nextId('scene'),
+            label: '1. 全景总览',
+            captionZh: `${doc.title} 整体架构与节点关系一览。`,
+            backdrop: 'dim',
+            states: allContext,
+            camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
+          },
+        ];
+
+        const makeFocusScene = (idx: number, title: string, focusIds: Set<string>, caption: string): FlowScene => {
+          const st: Record<string, NodeVisibility> = {};
+          doc.nodes.forEach((n) => {
+            st[n.id] = focusIds.has(n.id) ? 'focus' : 'dim';
+          });
+          return {
+            id: nextId('scene'),
+            label: `${idx}. ${title}`,
+            captionZh: caption,
+            backdrop: 'dim',
+            states: st,
+            camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
+          };
+        };
+
+        if (groups.length >= 2) {
+          groups.slice(0, 5).forEach((g, idx) => {
+            const gd = getDefaultNodeSize(g);
+            const gx = g.x ?? 0, gy = g.y ?? 0, gw = g.w ?? gd.w, gh = g.h ?? gd.h;
+            const focusSet = new Set<string>([g.id]);
+            nonGroups.forEach((n) => {
+              const nd = getDefaultNodeSize(n);
+              const cx = (n.x ?? 0) + (n.w ?? nd.w) / 2;
+              const cy = (n.y ?? 0) + (n.h ?? nd.h) / 2;
+              if (cx >= gx && cx <= gx + gw && cy >= gy && cy <= gy + gh) focusSet.add(n.id);
+            });
+            generated.push(
+              makeFocusScene(idx + 2, g.title.slice(0, 12), focusSet, `聚焦「${g.title}」区域内的 ${Math.max(1, focusSet.size - 1)} 个核心组件。`)
+            );
+          });
+        } else {
+          // Cluster non-group nodes into 3~4 clean progression bands by Y (or X if horizontal)
+          const xs = nonGroups.map((n) => n.x ?? 0);
+          const ys = nonGroups.map((n) => n.y ?? 0);
+          const spanX = Math.max(...xs) - Math.min(...xs);
+          const spanY = Math.max(...ys) - Math.min(...ys);
+          const horizontal = spanX > spanY * 1.35;
+          const sorted = [...nonGroups].sort((a, b) => (horizontal ? (a.x ?? 0) - (b.x ?? 0) : (a.y ?? 0) - (b.y ?? 0)));
+          const bandCount = Math.min(4, Math.max(2, Math.ceil(sorted.length / 3)));
+          const perBand = Math.ceil(sorted.length / bandCount);
+          for (let i = 0; i < bandCount; i++) {
+            const chunk = sorted.slice(i * perBand, (i + 1) * perBand);
+            if (chunk.length === 0) continue;
+            const focusSet = new Set<string>(chunk.map((n) => n.id));
+            const head = chunk[0].title.slice(0, 10);
+            generated.push(
+              makeFocusScene(
+                i + 2,
+                chunk.length === 1 ? head : `${head} 等 ${chunk.length} 项`,
+                focusSet,
+                `聚焦第 ${i + 1} 阶段：${chunk.map((c) => c.title).join('、')}。`
+              )
+            );
+          }
+        }
+
+        const nextDoc: FlowPicDocument = { ...doc, enableScenes: true, scenes: generated };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({ projects: nextProjects, doc: nextDoc, sceneIdx: 0 });
+        get().notify(`已智能生成 ${generated.length} 个导演分镜`);
+      },
+
+      fitGroupToChildren: (groupId) => {
+        const { doc, projects, activeProjectId, navPath } = get();
+        const group = doc.nodes.find((n) => n.id === groupId && n.type === 'group');
+        if (!group) return;
+        const gd = getDefaultNodeSize(group);
+        const gx = group.x ?? 0, gy = group.y ?? 0, gw = group.w ?? gd.w, gh = group.h ?? gd.h;
+        const children = doc.nodes.filter((n) => {
+          if (n.id === groupId || n.type === 'group') return false;
+          const nd = getDefaultNodeSize(n);
+          const cx = (n.x ?? 0) + (n.w ?? nd.w) / 2;
+          const cy = (n.y ?? 0) + (n.h ?? nd.h) / 2;
+          return cx >= gx && cx <= gx + gw && cy >= gy && cy <= gy + gh;
+        });
+        if (children.length === 0) {
+          get().notify('该分组框内暂无可包裹的节点');
+          return;
+        }
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        children.forEach((n) => {
+          const nd = getDefaultNodeSize(n);
+          const x = n.x ?? 0, y = n.y ?? 0, w = n.w ?? nd.w, h = n.h ?? nd.h;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x + w);
+          maxY = Math.max(maxY, y + h);
+        });
+        const padX = 28;
+        const padTop = 36;
+        const padBottom = 24;
+        const nx = Math.round((minX - padX) / 8) * 8;
+        const ny = Math.round((minY - padTop) / 8) * 8;
+        const nw = Math.max(200, Math.round((maxX - minX + padX * 2) / 8) * 8);
+        const nh = Math.max(120, Math.round((maxY - minY + padTop + padBottom) / 8) * 8);
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: doc.nodes.map((n) => (n.id === groupId ? { ...n, x: nx, y: ny, w: nw, h: nh } : n)),
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({ projects: nextProjects, doc: nextDoc });
+        get().notify(`已按内部 ${children.length} 个节点自动贴合分组框`);
       },
 
       duplicateProject: (projectId) => {

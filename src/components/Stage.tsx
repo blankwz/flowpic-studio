@@ -106,6 +106,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     mode,
     activeTool,
     spotlightBrush,
+    spotlightBrushTarget,
     zenMode,
     inspectorTab,
     panX,
@@ -120,6 +121,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     resetViewport,
     setActiveTool,
     toggleSpotlightBrush,
+    setSpotlightBrushTarget,
     toggleZenMode,
     cycleNodeSpotlight,
     enterSubCanvas,
@@ -144,6 +146,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
   const [baseScale, setBaseScale] = useState(1);
   const [isPanning, setIsPanning] = useState(false);
   const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
+  const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [inlineTitle, setInlineTitle] = useState('');
   const [inlineSub, setInlineSub] = useState('');
@@ -508,6 +511,21 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
 
     const isAltClone = e.altKey && !isResize;
     let activeIds = isPartOfBatch ? selectedNodeIds : [node.id];
+
+    // Figma / tldraw Group Frame rule: dragging a group frame co-moves all enclosed non-locked children
+    // (hold Ctrl/Cmd while starting drag to move only the group frame itself)
+    if (!isResize && !isAltClone && node.type === 'group' && !(e.ctrlKey || e.metaKey)) {
+      const enclosed = effectiveNodes
+        .filter((n) => {
+          if (n.id === node.id || n.type === 'group' || n.vis === 'hidden' || n.locked) return false;
+          const cx = n.x + n.w / 2;
+          const cy = n.y + n.h / 2;
+          return cx >= node.x && cx <= node.x + node.w && cy >= node.y && cy <= node.y + node.h;
+        })
+        .map((n) => n.id);
+      activeIds = Array.from(new Set([...activeIds, ...enclosed]));
+    }
+
     if (!isAltClone) {
       activeIds = activeIds.filter((id) => !effMap.get(id)?.locked);
       if (activeIds.length === 0) {
@@ -632,6 +650,20 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
 
         setGuides({ x: snapX, y: snapY, spacings });
         moveOrResizeNode(primaryNodeId, { x: nx, y: ny });
+
+        // Highlight target group frame when dragging a non-group node into it
+        if (node.type !== 'group') {
+          const hitGroup = effectiveNodes.find(
+            (g) =>
+              g.type === 'group' &&
+              g.vis !== 'hidden' &&
+              myCx >= g.x &&
+              myCx <= g.x + g.w &&
+              myCy >= g.y &&
+              myCy <= g.y + g.h
+          );
+          setDropTargetGroupId(hitGroup?.id ?? null);
+        }
       }
 
       // Pause zundo after recording the initial pre-drag snapshot so the whole drag collapses to 1 undo step
@@ -648,6 +680,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
       }
       if (moved) {
         setDraggingIds(new Set());
+        setDropTargetGroupId(null);
         setGuides({ x: null, y: null, spacings: [] });
       }
       window.removeEventListener('pointermove', onMove);
@@ -741,13 +774,34 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
       {spotlightBrush && scenesEnabled && mode === 'edit' && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute top-3.5 left-1/2 -translate-x-1/2 z-35 inline-flex items-center gap-2 rounded-full border border-sky-400/45 bg-[#101826]/92 px-3.5 py-1.5 text-xs text-sky-200 shadow-2xl backdrop-blur-xl"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-3.5 left-1/2 -translate-x-1/2 z-35 inline-flex items-center gap-2 rounded-full border border-sky-400/45 bg-[#101826]/95 px-3 py-1.5 text-xs text-sky-100 shadow-2xl backdrop-blur-xl"
         >
-          <span>聚光笔刷模式：单击节点切换 主角 / 常规 / 弱化 / 隐藏</span>
+          <span className="text-[11px] text-sky-300 font-medium pl-1">聚光笔刷</span>
+          <div className="inline-flex items-center rounded-full border border-white/10 bg-black/40 p-0.5 gap-0.5">
+            {([
+              ['toggle', '切换主角'],
+              ['focus', '刷为主角'],
+              ['context', '刷为常规'],
+              ['dim', '刷为弱化'],
+              ['hidden', '刷为隐藏'],
+            ] as const).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setSpotlightBrushTarget(val)}
+                className={`px-2 py-0.5 rounded-full text-[10.5px] transition-colors cursor-pointer ${
+                  spotlightBrushTarget === val ? 'bg-white text-[#09090b] font-semibold' : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={toggleSpotlightBrush}
-            className="rounded-md bg-white/12 px-2 py-0.5 text-[11px] text-white hover:bg-white/20 cursor-pointer"
+            className="rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] text-white hover:bg-white/20 cursor-pointer"
           >
             完成 (Esc)
           </button>
@@ -1000,7 +1054,22 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                       ? 0.78
                       : 1;
 
-              const baseRing = isWireHover
+              const isDropTargetGroup = node.type === 'group' && dropTargetGroupId === node.id;
+              const groupChildCount =
+                node.type === 'group'
+                  ? effectiveNodes.filter(
+                      (c) =>
+                        c.id !== node.id &&
+                        c.type !== 'group' &&
+                        c.vis !== 'hidden' &&
+                        c.x + c.w / 2 >= node.x &&
+                        c.x + c.w / 2 <= node.x + node.w &&
+                        c.y + c.h / 2 >= node.y &&
+                        c.y + c.h / 2 <= node.y + node.h
+                    ).length
+                  : 0;
+
+              const baseRing = isWireHover || isDropTargetGroup
                 ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
                 : isSource
                   ? 'ring-2 ring-emerald-400/80 ring-offset-2 ring-offset-[#09090b]'
@@ -1010,6 +1079,18 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
 
               const frameStyle = getFrameInlineStyle(node.accent, node.borderStyle, isFocus, node.type === 'group');
               const pal = ACCENT_HEX[node.accent] ?? ACCENT_HEX.neutral;
+              const isGroup = node.type === 'group';
+
+              const handleNodeContextMenu = (e: React.MouseEvent) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (suppressNextContextMenuRef.current) {
+                  suppressNextContextMenuRef.current = false;
+                  return;
+                }
+                select('node', node.id);
+                setContextMenu({ kind: 'node', clientX: e.clientX, clientY: e.clientY, nodeId: node.id });
+              };
 
               return (
                 <motion.div
@@ -1024,47 +1105,48 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                     scale: node.vis === 'hidden' ? 0.96 : 1,
                   }}
                   transition={isDragging ? { duration: 0 } : MORPH_TRANSITION}
-                  onPointerDown={(e) => startNodeInteraction(e, node, false)}
-                  onClick={(e) => {
-                    if (isHandMode) return;
-                    e.stopPropagation();
-                    setContextMenu(null);
-                  }}
-                  onDoubleClick={(e) => {
-                    if (isHandMode) return;
-                    e.stopPropagation();
-                    if (node.type === 'subcanvas' || node.subDoc) {
-                      enterSubCanvas(node.id);
-                      return;
-                    }
-                    if (mode !== 'edit') return;
-                    setEditingNodeId(node.id);
-                    setInlineTitle(node.title);
-                    setInlineSub(node.subtitle ?? '');
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (suppressNextContextMenuRef.current) {
-                      suppressNextContextMenuRef.current = false;
-                      return;
-                    }
-                    select('node', node.id);
-                    setContextMenu({ kind: 'node', clientX: e.clientX, clientY: e.clientY, nodeId: node.id });
-                  }}
+                  onPointerDown={isGroup ? undefined : (e) => startNodeInteraction(e, node, false)}
+                  onClick={
+                    isGroup
+                      ? undefined
+                      : (e) => {
+                          if (isHandMode) return;
+                          e.stopPropagation();
+                          setContextMenu(null);
+                        }
+                  }
+                  onDoubleClick={
+                    isGroup
+                      ? undefined
+                      : (e) => {
+                          if (isHandMode) return;
+                          e.stopPropagation();
+                          if (node.type === 'subcanvas' || node.subDoc) {
+                            enterSubCanvas(node.id);
+                            return;
+                          }
+                          if (mode !== 'edit') return;
+                          setEditingNodeId(node.id);
+                          setInlineTitle(node.title);
+                          setInlineSub(node.subtitle ?? '');
+                        }
+                  }
+                  onContextMenu={isGroup ? undefined : handleNodeContextMenu}
                   className={[
                     'group/node absolute',
-                    node.vis === 'hidden' && !showHiddenGhost ? 'pointer-events-none' : 'pointer-events-auto',
-                    isHandMode
-                      ? 'cursor-grab'
-                      : node.type === 'subcanvas'
-                        ? 'cursor-pointer'
-                        : mode === 'edit'
-                          ? connectMode
-                            ? 'cursor-crosshair'
-                            : 'cursor-grab active:cursor-grabbing'
-                          : '',
-                    node.type === 'group' ? 'z-0' : node.type === 'grid-group' ? 'z-10' : 'z-20',
+                    isGroup || (node.vis === 'hidden' && !showHiddenGhost) ? 'pointer-events-none' : 'pointer-events-auto',
+                    isGroup
+                      ? ''
+                      : isHandMode
+                        ? 'cursor-grab'
+                        : node.type === 'subcanvas'
+                          ? 'cursor-pointer'
+                          : mode === 'edit'
+                            ? connectMode
+                              ? 'cursor-crosshair'
+                              : 'cursor-grab active:cursor-grabbing'
+                            : '',
+                    isGroup ? 'z-0 rounded-2xl' : node.type === 'grid-group' ? 'z-10' : 'z-20',
                     baseRing,
                   ].join(' ')}
                 >
@@ -1089,12 +1171,73 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                     </span>
                   )}
 
-                  {/* 1. Group */}
+                  {/* 1. Group Frame (Figma/tldraw click-through interior; drag via header pill or 8px border strips) */}
                   {node.type === 'group' && (
-                    <div style={frameStyle} className={`w-full h-full rounded-2xl transition-colors duration-300 ${isFocus ? 'bg-white/[0.022]' : 'bg-white/[0.01]'}`}>
-                      <div className={`absolute -top-3 left-5 inline-flex items-center gap-1.5 rounded bg-[#09090b] px-2 py-0.5 text-[11.5px] whitespace-nowrap ${isFocus ? 'text-zinc-200' : 'text-zinc-400'}`}>
+                    <div
+                      style={frameStyle}
+                      className={`relative w-full h-full rounded-2xl pointer-events-none transition-colors duration-300 ${
+                        isDropTargetGroup ? 'bg-sky-400/[0.05]' : isFocus ? 'bg-white/[0.022]' : 'bg-white/[0.01]'
+                      }`}
+                    >
+                      {/* 4 thin border hit-strips for selecting/dragging the frame without blocking interior */}
+                      {mode === 'edit' && !isHandMode && (
+                        <>
+                          <div
+                            onPointerDown={(e) => startNodeInteraction(e, node, false)}
+                            onClick={(e) => { e.stopPropagation(); setContextMenu(null); }}
+                            onContextMenu={handleNodeContextMenu}
+                            className="pointer-events-auto absolute -top-1 left-0 right-0 h-2.5 cursor-grab active:cursor-grabbing"
+                          />
+                          <div
+                            onPointerDown={(e) => startNodeInteraction(e, node, false)}
+                            onClick={(e) => { e.stopPropagation(); setContextMenu(null); }}
+                            onContextMenu={handleNodeContextMenu}
+                            className="pointer-events-auto absolute -bottom-1 left-0 right-0 h-2.5 cursor-grab active:cursor-grabbing"
+                          />
+                          <div
+                            onPointerDown={(e) => startNodeInteraction(e, node, false)}
+                            onClick={(e) => { e.stopPropagation(); setContextMenu(null); }}
+                            onContextMenu={handleNodeContextMenu}
+                            className="pointer-events-auto absolute top-0 bottom-0 -left-1 w-2.5 cursor-grab active:cursor-grabbing"
+                          />
+                          <div
+                            onPointerDown={(e) => startNodeInteraction(e, node, false)}
+                            onClick={(e) => { e.stopPropagation(); setContextMenu(null); }}
+                            onContextMenu={handleNodeContextMenu}
+                            className="pointer-events-auto absolute top-0 bottom-0 -right-1 w-2.5 cursor-grab active:cursor-grabbing"
+                          />
+                        </>
+                      )}
+                      {/* Group Header Pill (Primary Drag Handle + Double-Click Rename) */}
+                      <div
+                        title="拖动标题可连同内部节点整体移动（按住 Ctrl 仅移动分组框）"
+                        onPointerDown={(e) => startNodeInteraction(e, node, false)}
+                        onClick={(e) => { if (!isHandMode) { e.stopPropagation(); setContextMenu(null); } }}
+                        onDoubleClick={(e) => {
+                          if (isHandMode || mode !== 'edit') return;
+                          e.stopPropagation();
+                          setEditingNodeId(node.id);
+                          setInlineTitle(node.title);
+                          setInlineSub(node.subtitle ?? '');
+                        }}
+                        onContextMenu={handleNodeContextMenu}
+                        className={`pointer-events-auto absolute -top-3.5 left-4 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11.5px] whitespace-nowrap transition-colors ${
+                          isHandMode ? 'cursor-grab' : mode === 'edit' ? 'cursor-grab active:cursor-grabbing' : ''
+                        } ${
+                          isSelected || isDropTargetGroup
+                            ? 'border-sky-400/50 bg-[#12161f] text-white'
+                            : isFocus
+                              ? 'border-white/15 bg-[#0e0e12] text-zinc-200'
+                              : 'border-white/10 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
                         <FlowIcon name={node.icon} size={12} />
                         {isInlineEditing ? renderInlineInputs(true) : <span>{node.title}</span>}
+                        {groupChildCount > 0 && (
+                          <span className="rounded bg-white/8 px-1 text-[9.5px] text-zinc-400 tabular-nums">
+                            {groupChildCount}
+                          </span>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1310,7 +1453,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                     <div
                       onPointerDown={(e) => startNodeInteraction(e, node, true)}
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute -right-1.5 -bottom-1.5 w-2.5 h-2.5 rounded-sm bg-white border-2 border-[#09090b] cursor-nwse-resize z-40"
+                      className="pointer-events-auto absolute -right-1.5 -bottom-1.5 w-2.5 h-2.5 rounded-sm bg-white border-2 border-[#09090b] cursor-nwse-resize z-40"
                     />
                   )}
                 </motion.div>

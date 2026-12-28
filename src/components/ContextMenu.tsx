@@ -74,6 +74,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
     deleteEdge,
     addScene,
     runAutoLayout,
+    fitGroupToChildren,
     undoDoc,
   } = useFlowStore();
 
@@ -96,10 +97,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
   if (!menu) return null;
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
 
-  const menuW = 224;
-  const menuH = menu.kind === 'node' ? 370 : menu.kind === 'edge' ? 310 : 390;
-  const left = Math.min(menu.clientX, window.innerWidth - menuW - 12);
-  const top = Math.min(menu.clientY, window.innerHeight - menuH - 12);
+  const menuW = 228;
+  const menuH = menu.kind === 'node' ? 580 : menu.kind === 'edge' ? 360 : 480;
+  const left = Math.max(12, Math.min(menu.clientX, window.innerWidth - menuW - 12));
+  const top = Math.max(12, Math.min(menu.clientY, window.innerHeight - menuH - 12));
+  const maxHeight = Math.max(180, window.innerHeight - top - 12);
 
   const itemCls =
     'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer text-left';
@@ -121,6 +123,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
             </button>
             <button type="button" className={itemCls} onClick={() => { setMode('edit'); unpackSubCanvas(nodeId); onClose(); }}>
               <span className="inline-flex items-center gap-2"><PackageOpen size={13} /> 拆包释放到当前画布</span>
+            </button>
+            {divider}
+          </>
+        )}
+
+        {node?.type === 'group' && (
+          <>
+            <button type="button" className={itemCls} onClick={() => { setMode('edit'); fitGroupToChildren(nodeId); onClose(); }}>
+              <span className="inline-flex items-center gap-2 text-sky-300"><SquareDashed size={13} /> 自动贴合内部节点</span>
             </button>
             {divider}
           </>
@@ -319,9 +330,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
   return (
     <div
       ref={menuRef}
-      style={{ left, top, width: menuW }}
-      onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-50 rounded-xl border border-white/15 bg-[#141418]/96 p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.75)] backdrop-blur-xl flex flex-col gap-0.5"
+      style={{ left, top, width: menuW, maxHeight }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      className="fixed z-50 max-h-[calc(100vh-24px)] overflow-y-auto rounded-xl border border-white/15 bg-[#141418]/96 p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.75)] backdrop-blur-xl flex flex-col gap-0.5"
     >
       {menu.kind === 'node' && renderNodeMenu(menu.nodeId)}
       {menu.kind === 'edge' && renderEdgeMenu(menu.edgeId)}

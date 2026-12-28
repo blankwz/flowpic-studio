@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { ArrowLeft, ArrowRight, Copy, Eye, FolderInput, GitFork, PackageOpen, Sparkles, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, Eye, FolderInput, GitFork, PackageOpen, Play, Sparkles, SquareDashed, Trash2, Upload, Wand2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { compressImageFile } from '../engine/imageCompress';
 import type {
@@ -65,12 +65,15 @@ export const Inspector: React.FC = () => {
     selectedId,
     selectedNodeIds,
     inspectorTab,
+    setMode,
     setInspectorTab,
     toggleScenesEnabled,
     toggleSpotlightBrush,
     setSceneBackdrop,
     spotlightSelectedNodes,
     spotlightWithNeighbors,
+    autoGenerateScenes,
+    fitGroupToChildren,
     updateDocMeta,
     updateNode,
     deleteNode,
@@ -173,40 +176,91 @@ export const Inspector: React.FC = () => {
           </>
         )}
 
-        {scenesEnabled && inspectorTab === 'scene' && scene && (
-          <>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-zinc-400">分镜顺序：{sceneIdx + 1} / {doc.scenes.length}</span>
-              <div className="inline-flex gap-1">
-                <button type="button" disabled={sceneIdx === 0} onClick={() => moveScene(-1)} className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"><ArrowLeft size={12} /></button>
-                <button type="button" disabled={sceneIdx >= doc.scenes.length - 1} onClick={() => moveScene(1)} className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"><ArrowRight size={12} /></button>
-              </div>
-            </div>
-
-            {/* Director Spotlight Card */}
-            <div className="rounded-xl border border-white/10 bg-white/[0.025] p-2.5 flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-zinc-100">导演式聚光灯</span>
-                <button
-                  type="button"
-                  onClick={toggleSpotlightBrush}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors ${
-                    spotlightBrush
-                      ? 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50'
-                      : 'border border-white/12 bg-white/5 text-zinc-300 hover:bg-white/10'
-                  }`}
-                >
-                  <Sparkles size={11} /> {spotlightBrush ? '画布点选中' : '画布点选笔刷'}
-                </button>
+        {scenesEnabled && inspectorTab === 'scene' && scene && (() => {
+          const counts = { focus: 0, context: 0, dim: 0, hidden: 0 };
+          doc.nodes.forEach((n) => {
+            const v: NodeVisibility = scene.states?.[n.id] ?? 'context';
+            counts[v] += 1;
+          });
+          return (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-zinc-400">分镜 {sceneIdx + 1} / {doc.scenes.length}</span>
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setMode('present')}
+                    title="切换到演示态预览当前分镜的聚光与镜头过渡"
+                    className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/8 px-2 py-1 text-[10.5px] text-zinc-100 hover:bg-white hover:text-[#09090b] transition-colors cursor-pointer"
+                  >
+                    <Play size={10} /> 预览本镜
+                  </button>
+                  <button type="button" disabled={sceneIdx === 0} onClick={() => moveScene(-1)} className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"><ArrowLeft size={12} /></button>
+                  <button type="button" disabled={sceneIdx >= doc.scenes.length - 1} onClick={() => moveScene(1)} className="p-1 rounded border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 disabled:opacity-30 cursor-pointer"><ArrowRight size={12} /></button>
+                </div>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <span className="text-[10.5px] text-zinc-400">非主角节点背景策略</span>
+              {/* Live Role Summary Strip */}
+              <div className="grid grid-cols-4 gap-1 rounded-lg border border-white/10 bg-[#0b0b0e] p-1.5 text-center">
+                <div className="flex flex-col">
+                  <span className="text-[11.5px] font-semibold text-white tabular-nums">{counts.focus}</span>
+                  <span className="text-[9.5px] text-zinc-500">主角</span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[11.5px] font-semibold text-zinc-300 tabular-nums">{counts.context}</span>
+                  <span className="text-[9.5px] text-zinc-500">常规</span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[11.5px] font-semibold text-zinc-500 tabular-nums">{counts.dim}</span>
+                  <span className="text-[9.5px] text-zinc-500">弱化</span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[11.5px] font-semibold text-red-300/80 tabular-nums">{counts.hidden}</span>
+                  <span className="text-[9.5px] text-zinc-500">隐藏</span>
+                </div>
+              </div>
+
+              {/* Director Spotlight Action Card */}
+              <div className="rounded-xl border border-white/10 bg-white/[0.025] p-2.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-zinc-100">聚光快捷导演</span>
+                  <button
+                    type="button"
+                    onClick={toggleSpotlightBrush}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors ${
+                      spotlightBrush
+                        ? 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50'
+                        : 'border border-white/12 bg-white/5 text-zinc-300 hover:bg-white/10'
+                    }`}
+                  >
+                    <Sparkles size={11} /> {spotlightBrush ? '笔刷进行中' : '开启画布笔刷'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={selectedNodeIds.length === 0 && !selectedNode}
+                    onClick={() => spotlightSelectedNodes()}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-white text-[#09090b] py-1.5 text-[11px] font-semibold hover:bg-zinc-200 disabled:opacity-35 cursor-pointer"
+                  >
+                    <Sparkles size={11} /> 选中设为主角
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selectedNode}
+                    onClick={() => selectedNode && spotlightWithNeighbors(selectedNode.id)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/12 bg-white/5 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                  >
+                    <GitFork size={11} /> 点亮上下游
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-3 gap-1">
                   {([
-                    ['dim', '其余弱化'],
-                    ['context', '其余常规'],
-                    ['hidden', '其余隐藏'],
+                    ['dim', '背景弱化'],
+                    ['context', '背景常规'],
+                    ['hidden', '背景隐藏'],
                   ] as [SceneBackdrop, string][]).map(([bg, label]) => {
                     const active = (scene.backdrop ?? 'dim') === bg;
                     return (
@@ -214,8 +268,8 @@ export const Inspector: React.FC = () => {
                         key={bg}
                         type="button"
                         onClick={() => setSceneBackdrop(bg)}
-                        className={`py-1 rounded-md border text-[11px] cursor-pointer ${
-                          active ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400 hover:text-zinc-200'
+                        className={`py-1 rounded-md border text-[10.5px] cursor-pointer ${
+                          active ? 'border-white/75 bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400 hover:text-zinc-200'
                         }`}
                       >
                         {label}
@@ -223,87 +277,113 @@ export const Inspector: React.FC = () => {
                     );
                   })}
                 </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={autoGenerateScenes}
+                    title="按当前画布分组或层级自动生成 3~5 个渐进分镜"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] py-1 text-[10.5px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+                  >
+                    <Wand2 size={11} /> 智能生成分镜
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetAllNodesVisibleInScene}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/8 bg-white/[0.03] py-1 text-[10.5px] text-zinc-400 hover:text-zinc-200 hover:bg-white/8 cursor-pointer"
+                  >
+                    <Eye size={11} /> 全员常规
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  disabled={selectedNodeIds.length === 0 && !selectedNode}
-                  onClick={() => spotlightSelectedNodes()}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-white text-[#09090b] py-1.5 text-[11px] font-semibold hover:bg-zinc-200 disabled:opacity-35 cursor-pointer"
-                >
-                  <Sparkles size={11} /> 选中设为主角
-                </button>
-                <button
-                  type="button"
-                  disabled={!selectedNode}
-                  onClick={() => selectedNode && spotlightWithNeighbors(selectedNode.id)}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/12 bg-white/5 py-1.5 text-[11px] text-zinc-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-                >
-                  <GitFork size={11} /> 点亮上下游
-                </button>
+              {/* Per-Node 4-State Matrix */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <label className={labelCls}>节点显隐矩阵（主 / 常 / 弱 / 隐）</label>
+                  <span className="text-[10px] text-zinc-500">{doc.nodes.length} 项</span>
+                </div>
+                <div className="flex flex-col gap-1 max-h-52 overflow-y-auto pr-0.5">
+                  {doc.nodes.map((n) => {
+                    const cur: NodeVisibility = scene.states?.[n.id] ?? 'context';
+                    return (
+                      <div
+                        key={n.id}
+                        className="flex items-center justify-between gap-1.5 rounded-lg border border-white/[0.07] bg-[#0b0b0e] px-2 py-1"
+                      >
+                        <span className={`text-[11px] truncate flex-1 ${cur === 'hidden' ? 'text-zinc-600 line-through' : cur === 'focus' ? 'text-white font-medium' : 'text-zinc-300'}`}>
+                          {n.title}
+                        </span>
+                        <div className="inline-flex items-center gap-0.5 shrink-0">
+                          {([
+                            ['focus', '主'],
+                            ['context', '常'],
+                            ['dim', '弱'],
+                            ['hidden', '隐'],
+                          ] as [NodeVisibility, string][]).map(([v, txt]) => {
+                            const on = cur === v;
+                            return (
+                              <button
+                                key={v}
+                                type="button"
+                                onClick={() => setSceneNodeState(n.id, v)}
+                                className={`w-5 h-5 rounded text-[10px] font-medium cursor-pointer transition-colors ${
+                                  on
+                                    ? v === 'focus'
+                                      ? 'bg-white text-[#09090b]'
+                                      : v === 'hidden'
+                                        ? 'bg-red-500/30 text-red-200'
+                                        : 'bg-white/18 text-white'
+                                    : 'text-zinc-500 hover:bg-white/8 hover:text-zinc-200'
+                                }`}
+                              >
+                                {txt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={resetAllNodesVisibleInScene}
-                className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/8 bg-white/[0.03] py-1 text-[11px] text-zinc-400 hover:text-zinc-200 hover:bg-white/8 cursor-pointer"
-              >
-                <Eye size={11} /> 恢复全员常规显示
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label className={labelCls}>分镜标签名称</label>
-              <input className={inputCls} value={scene.label} onChange={(e) => updateCurrentScene({ label: e.target.value })} />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className={labelCls}>中文解说词</label>
-              <textarea rows={2} className={inputCls} value={scene.captionZh ?? ''} onChange={(e) => updateCurrentScene({ captionZh: e.target.value })} />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className={labelCls}>英文解说词（可选）</label>
-              <textarea rows={2} className={inputCls} value={scene.captionEn ?? ''} onChange={(e) => updateCurrentScene({ captionEn: e.target.value })} />
-            </div>
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={Boolean(scene.camera?.autoFit)} onChange={(e) => updateCurrentScene({ camera: { scale: scene.camera?.scale ?? 1, tx: scene.camera?.tx ?? 0, ty: scene.camera?.ty ?? 0, autoFit: e.target.checked } })} />
-              镜头自动聚焦主角节点 (Auto-Fit)
-            </label>
-            <div className="flex flex-col gap-1">
-              <label className={labelCls}>快速勾选本镜主角（点击切换）</label>
-              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-0.5">
-                {doc.nodes.map((n) => {
-                  const cur: NodeVisibility = scene.states?.[n.id] ?? 'context';
-                  const isFocus = cur === 'focus';
-                  const isHidden = cur === 'hidden';
-                  return (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => setSceneNodeState(n.id, isFocus ? (scene.backdrop ?? 'dim') : 'focus')}
-                      className={`px-2 py-1 rounded-md border text-[11px] truncate max-w-[130px] cursor-pointer transition-colors ${
-                        isFocus
-                          ? 'border-white/70 bg-white text-[#09090b] font-semibold'
-                          : isHidden
-                            ? 'border-red-400/20 bg-red-500/10 text-red-300/70 line-through'
-                            : 'border-white/10 bg-[#0b0b0e] text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      {n.title}
-                    </button>
-                  );
-                })}
+              <div className="flex flex-col gap-1">
+                <label className={labelCls}>分镜名称</label>
+                <input className={inputCls} value={scene.label} onChange={(e) => updateCurrentScene({ label: e.target.value })} />
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button type="button" onClick={duplicateScene} className="rounded-lg border border-white/10 bg-white/5 py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">复制分镜</button>
-              <button type="button" onClick={deleteScene} className="rounded-lg border border-red-400/25 bg-red-500/10 py-1.5 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">删除分镜</button>
-            </div>
-          </>
-        )}
+              <div className="flex flex-col gap-1">
+                <label className={labelCls}>解说词</label>
+                <textarea rows={2} className={inputCls} value={scene.captionZh ?? ''} onChange={(e) => updateCurrentScene({ captionZh: e.target.value })} />
+              </div>
+              <details className="text-xs text-zinc-400">
+                <summary className="cursor-pointer hover:text-zinc-200 text-[11px]">英文副字幕（可选）</summary>
+                <textarea rows={2} className={`${inputCls} mt-1.5`} value={scene.captionEn ?? ''} onChange={(e) => updateCurrentScene({ captionEn: e.target.value })} />
+              </details>
+              <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={Boolean(scene.camera?.autoFit)} onChange={(e) => updateCurrentScene({ camera: { scale: scene.camera?.scale ?? 1, tx: scene.camera?.tx ?? 0, ty: scene.camera?.ty ?? 0, autoFit: e.target.checked } })} />
+                镜头自动聚焦主角节点 (Auto-Fit)
+              </label>
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <button type="button" onClick={duplicateScene} className="rounded-lg border border-white/10 bg-white/5 py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">复制分镜</button>
+                <button type="button" onClick={deleteScene} className="rounded-lg border border-red-400/25 bg-red-500/10 py-1.5 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">删除分镜</button>
+              </div>
+            </>
+          );
+        })()}
 
         {inspectorTab === 'element' && selectedNode && (
           <>
+            {selectedNode.type === 'group' && (
+              <button
+                type="button"
+                onClick={() => fitGroupToChildren(selectedNode.id)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-500/10 py-1.5 text-xs text-sky-200 hover:bg-sky-500/20 cursor-pointer"
+              >
+                <SquareDashed size={13} /> 自动贴合内部节点边界
+              </button>
+            )}
+
             {selectedNode.type === 'subcanvas' && (
               <div className="grid grid-cols-2 gap-1.5">
                 <button type="button" onClick={() => enterSubCanvas(selectedNode.id)} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-white text-[#09090b] py-1.5 text-xs font-semibold hover:bg-zinc-200 cursor-pointer">
