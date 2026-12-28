@@ -1265,6 +1265,23 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                         <FlowIcon name={node.icon} size={13} />
                         {isInlineEditing ? renderInlineInputs(true) : <span>{node.title}</span>}
                         <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10.5px] text-zinc-400 tabular-nums">{node.items?.length ?? 0}</span>
+                        {mode === 'edit' && isSelected && !isHandMode && !spotlightBrush && (
+                          <button
+                            type="button"
+                            title="直接添加一张子卡片"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const cur = node.items ?? [];
+                              updateNode(node.id, {
+                                items: [...cur, { title: `新子项 ${cur.length + 1}`, sub: '点击修改', icon: 'layers' }],
+                              });
+                            }}
+                            className="inline-flex items-center justify-center w-4 h-4 rounded bg-white/12 text-zinc-100 hover:bg-white hover:text-[#09090b] transition-colors cursor-pointer"
+                          >
+                            <Plus size={10} />
+                          </button>
+                        )}
                       </div>
                       {node.variant !== 'compact' && (
                         <div className="grid gap-2 flex-1 min-h-0" style={{ gridTemplateColumns: `repeat(${node.cols ?? 3}, minmax(0, 1fr))` }}>

@@ -1,5 +1,24 @@
-import React, { useRef } from 'react';
-import { ArrowLeft, ArrowRight, Copy, Eye, FolderInput, GitFork, PackageOpen, Play, Sparkles, SquareDashed, Trash2, Upload, Wand2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ChevronDown,
+  Copy,
+  Eye,
+  FolderInput,
+  GitFork,
+  PackageOpen,
+  Play,
+  Plus,
+  Sparkles,
+  SquareDashed,
+  Trash2,
+  Upload,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { compressImageFile } from '../engine/imageCompress';
 import type {
@@ -7,6 +26,7 @@ import type {
   EdgeCurve,
   EdgeMarker,
   EdgeStrokeStyle,
+  GridItem,
   NodeAccent,
   NodeStatus,
   NodeType,
@@ -14,7 +34,8 @@ import type {
   PortSide,
   SceneBackdrop,
 } from '../schema/flowpic';
-import { AVAILABLE_ICONS, FlowIcon } from './BrandIcons';
+import { FlowIcon } from './BrandIcons';
+import { IconPickerGrid } from './IconPicker';
 
 const ACCENT_SWATCHES: { key: NodeAccent; label: string; dot: string }[] = [
   { key: 'neutral', label: '默认白', dot: 'bg-zinc-200' },
@@ -41,17 +62,33 @@ const NODE_STATUSES: { key: NodeStatus; label: string }[] = [
   { key: 'idle', label: '空闲' },
 ];
 
-const NODE_TYPES: { key: NodeType; label: string }[] = [
-  { key: 'card', label: '服务卡片' },
-  { key: 'decision', label: '条件分支' },
-  { key: 'database', label: '存储节点' },
-  { key: 'pill', label: '胶囊起止' },
-  { key: 'text', label: '文字标题' },
-  { key: 'note', label: '说明批注' },
-  { key: 'image', label: '图片节点' },
-  { key: 'subcanvas', label: '子画布模块盒' },
-  { key: 'group', label: '区域分组框' },
-  { key: 'grid-group', label: '网格容器' },
+const NODE_TYPES: { key: NodeType; label: string; icon: string }[] = [
+  { key: 'card', label: '服务卡片', icon: 'server' },
+  { key: 'decision', label: '条件分支', icon: 'git-branch' },
+  { key: 'database', label: '存储节点', icon: 'database' },
+  { key: 'pill', label: '胶囊起止', icon: 'zap' },
+  { key: 'text', label: '文字标题', icon: 'file-text' },
+  { key: 'note', label: '说明批注', icon: 'file-text' },
+  { key: 'image', label: '图片节点', icon: 'monitor' },
+  { key: 'subcanvas', label: '子画布盒', icon: 'box' },
+  { key: 'group', label: '区域分组', icon: 'layers' },
+  { key: 'grid-group', label: '网格容器', icon: 'layout-grid' },
+];
+
+const BADGE_PRESETS = ['HTTP', 'WS', 'gRPC', 'SQLite', 'Redis', 'Docker', 'MCP'];
+
+const PORT_LABELS: [PortSide, string][] = [
+  ['top', '上'],
+  ['bottom', '下'],
+  ['left', '左'],
+  ['right', '右'],
+];
+
+const MARKER_LABELS: [EdgeMarker, string][] = [
+  ['dot', '圆点'],
+  ['arrow', '箭头'],
+  ['diamond', '菱形'],
+  ['none', '无'],
 ];
 
 export const Inspector: React.FC = () => {
@@ -91,6 +128,16 @@ export const Inspector: React.FC = () => {
     notify,
   } = useFlowStore();
   const imgInputRef = useRef<HTMLInputElement | null>(null);
+  const [gridEditMode, setGridEditMode] = useState<'visual' | 'text'>('visual');
+  const [pickingGridItemIdx, setPickingGridItemIdx] = useState<number | null>(null);
+  const [nodeTypePickerOpen, setNodeTypePickerOpen] = useState(false);
+  const [nodeIconPickerOpen, setNodeIconPickerOpen] = useState(false);
+
+  useEffect(() => {
+    setPickingGridItemIdx(null);
+    setNodeTypePickerOpen(false);
+    setNodeIconPickerOpen(false);
+  }, [selectedId]);
 
   if (mode !== 'edit' || zenMode) return null;
   const scenesEnabled = doc.enableScenes !== false;
@@ -395,16 +442,79 @@ export const Inspector: React.FC = () => {
               </div>
             )}
 
-            <div className="flex flex-col gap-1">
-              <label className={labelCls}>节点形态 Type</label>
-              <select className={inputCls} value={selectedNode.type} onChange={(e) => updateNode(selectedNode.id, { type: e.target.value as NodeType })}>
-                {NODE_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-              </select>
+            {/* Visual Node Type Selector (Compact pill + expandable icon grid) */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <label className={labelCls}>节点形态</label>
+                <button
+                  type="button"
+                  onClick={() => setNodeTypePickerOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-white/12 bg-white/[0.04] px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer"
+                >
+                  <FlowIcon name={NODE_TYPES.find((t) => t.key === selectedNode.type)?.icon} size={11} />
+                  <span>{NODE_TYPES.find((t) => t.key === selectedNode.type)?.label}</span>
+                  <ChevronDown size={11} className={`text-zinc-400 transition-transform ${nodeTypePickerOpen ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+              {nodeTypePickerOpen && (
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-[#0b0b0e] p-1.5">
+                  {NODE_TYPES.map((t) => {
+                    const active = selectedNode.type === t.key;
+                    return (
+                      <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => {
+                          updateNode(selectedNode.id, { type: t.key });
+                          setNodeTypePickerOpen(false);
+                        }}
+                        className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] cursor-pointer transition-colors ${
+                          active ? 'bg-white text-[#09090b] font-semibold' : 'text-zinc-300 hover:bg-white/8'
+                        }`}
+                      >
+                        <FlowIcon name={t.icon} size={12} />
+                        <span className="truncate">{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            <div className="flex flex-col gap-1">
-              <label className={labelCls}>标题 Title</label>
-              <input className={inputCls} value={selectedNode.title} onChange={(e) => updateNode(selectedNode.id, { title: e.target.value })} />
+            {/* Title + Quick Icon Button on the same clean row */}
+            <div className="flex flex-col gap-1.5">
+              <label className={labelCls}>标题与图标</label>
+              <div className="flex items-center gap-1.5">
+                {selectedNode.type !== 'text' && selectedNode.type !== 'image' && (
+                  <button
+                    type="button"
+                    title="点击切换节点图标"
+                    onClick={() => setNodeIconPickerOpen((v) => !v)}
+                    className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                      nodeIconPickerOpen
+                        ? 'border-sky-400 bg-sky-500/20 text-white'
+                        : 'border-white/12 bg-[#0b0b0e] text-zinc-200 hover:border-white/30'
+                    }`}
+                  >
+                    <FlowIcon name={selectedNode.icon} size={15} />
+                  </button>
+                )}
+                <input
+                  className={inputCls}
+                  value={selectedNode.title}
+                  onChange={(e) => updateNode(selectedNode.id, { title: e.target.value })}
+                />
+              </div>
+              {nodeIconPickerOpen && selectedNode.type !== 'text' && selectedNode.type !== 'image' && (
+                <IconPickerGrid
+                  value={selectedNode.icon}
+                  onSelect={(ic) => {
+                    updateNode(selectedNode.id, { icon: ic });
+                    setNodeIconPickerOpen(false);
+                  }}
+                  onClose={() => setNodeIconPickerOpen(false)}
+                />
+              )}
             </div>
 
             {selectedNode.type === 'text' && (
@@ -452,9 +562,25 @@ export const Inspector: React.FC = () => {
             )}
 
             {(selectedNode.type === 'card' || selectedNode.type === 'database') && (
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1.5">
                 <label className={labelCls}>右侧徽章 Badge</label>
-                <input className={inputCls} value={selectedNode.badge ?? ''} placeholder="如 Linux / Storage" onChange={(e) => updateNode(selectedNode.id, { badge: e.target.value })} />
+                <input className={inputCls} value={selectedNode.badge ?? ''} placeholder="如 HTTP / SQLite / Docker" onChange={(e) => updateNode(selectedNode.id, { badge: e.target.value })} />
+                <div className="flex flex-wrap gap-1">
+                  {BADGE_PRESETS.map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => updateNode(selectedNode.id, { badge: selectedNode.badge === b ? '' : b })}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono cursor-pointer transition-colors ${
+                        selectedNode.badge === b
+                          ? 'border-white/70 bg-white text-[#09090b] font-semibold'
+                          : 'border-white/10 bg-[#0b0b0e] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {b}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -498,57 +624,222 @@ export const Inspector: React.FC = () => {
               </div>
             )}
 
-            {selectedNode.type === 'grid-group' && (
-              <>
-                <div className="flex flex-col gap-1">
-                  <label className={labelCls}>列数 Columns</label>
-                  <input type="number" min={1} max={12} className={inputCls} value={selectedNode.cols ?? 3} onChange={(e) => updateNode(selectedNode.id, { cols: Math.max(1, Math.min(12, Number(e.target.value) || 3)) })} />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className={labelCls}>子卡片（标题 | 副标题 | 图标名）</label>
-                  <textarea rows={5} className={inputCls} value={(selectedNode.items ?? []).map((it) => `${it.title} | ${it.sub ?? ''} | ${it.icon ?? 'layers'}`).join('\n')} onChange={(e) => {
-                    const items = e.target.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-                      const [t, s, ic] = l.split('|').map((x) => x.trim());
-                      return { title: t || 'Item', sub: s || '', icon: ic || 'layers' };
-                    });
-                    updateNode(selectedNode.id, { items });
-                  }} />
-                </div>
-              </>
-            )}
+            {selectedNode.type === 'grid-group' && (() => {
+              const items: GridItem[] = selectedNode.items ?? [];
+              const updateGridItems = (nextItems: GridItem[]) => updateNode(selectedNode.id, { items: nextItems });
+              const updateOneItem = (idx: number, patch: Partial<GridItem>) => {
+                updateGridItems(items.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+              };
+              const moveItem = (idx: number, dir: -1 | 1) => {
+                const target = idx + dir;
+                if (target < 0 || target >= items.length) return;
+                const copy = [...items];
+                const [moved] = copy.splice(idx, 1);
+                copy.splice(target, 0, moved);
+                updateGridItems(copy);
+                setPickingGridItemIdx(null);
+              };
+              const addItem = () => {
+                updateGridItems([...items, { title: `新子项 ${items.length + 1}`, sub: '点击修改', icon: 'layers' }]);
+              };
+              const removeItem = (idx: number) => {
+                updateGridItems(items.filter((_, i) => i !== idx));
+                if (pickingGridItemIdx === idx) setPickingGridItemIdx(null);
+              };
 
-            {selectedNode.type !== 'text' && selectedNode.type !== 'image' && (
-              <div className="flex flex-col gap-1">
-                <label className={labelCls}>图标库 Icons ({AVAILABLE_ICONS.length})</label>
-                <div className="grid grid-cols-6 gap-1 max-h-36 overflow-y-auto pr-0.5">
-                  {AVAILABLE_ICONS.map((ic) => (
-                    <button key={ic} type="button" title={ic} onClick={() => updateNode(selectedNode.id, { icon: ic })} className={`h-8 rounded-md border flex items-center justify-center cursor-pointer ${selectedNode.icon === ic ? 'border-sky-400 bg-sky-500/20 text-white' : 'border-white/8 bg-[#0b0b0e] text-zinc-400 hover:bg-white/5'}`}>
-                      <FlowIcon name={ic} size={15} />
-                    </button>
-                  ))}
+              return (
+                <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5 flex flex-col gap-2.5">
+                  {/* Visual Column Picker */}
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between">
+                      <label className={labelCls}>每行列数</label>
+                      <span className="text-[10px] text-zinc-500 tabular-nums">{selectedNode.cols ?? 3} 列</span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[2, 3, 4, 5, 6].map((c) => {
+                        const active = (selectedNode.cols ?? 3) === c;
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => updateNode(selectedNode.id, { cols: c })}
+                            className={`py-1 rounded-md border text-[11px] cursor-pointer ${
+                              active ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            {c} 列
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Mode Switch: Visual Builder vs Text Bulk Edit */}
+                  <div className="flex items-center justify-between gap-2">
+                    <label className={labelCls}>子卡片 ({items.length})</label>
+                    <div className="inline-flex rounded-md border border-white/10 bg-[#0b0b0e] p-0.5 text-[10.5px]">
+                      <button
+                        type="button"
+                        onClick={() => setGridEditMode('visual')}
+                        className={`px-2 py-0.5 rounded cursor-pointer ${
+                          gridEditMode === 'visual' ? 'bg-white/15 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        可视化
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGridEditMode('text');
+                          setPickingGridItemIdx(null);
+                        }}
+                        className={`px-2 py-0.5 rounded cursor-pointer ${
+                          gridEditMode === 'text' ? 'bg-white/15 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        文本批量
+                      </button>
+                    </div>
+                  </div>
+
+                  {gridEditMode === 'visual' ? (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+                        {items.map((it, idx) => (
+                          <div key={idx} className="rounded-lg border border-white/10 bg-[#0b0b0e] p-1.5 flex flex-col gap-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                title="点击选择该子卡片图标"
+                                onClick={() => setPickingGridItemIdx(pickingGridItemIdx === idx ? null : idx)}
+                                className={`w-8 h-8 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                                  pickingGridItemIdx === idx
+                                    ? 'border-sky-400 bg-sky-500/20 text-white'
+                                    : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:border-white/30'
+                                }`}
+                              >
+                                <FlowIcon name={it.icon || 'layers'} size={15} />
+                              </button>
+
+                              <div className="flex-1 min-w-0 flex flex-col gap-1">
+                                <input
+                                  value={it.title}
+                                  onChange={(e) => updateOneItem(idx, { title: e.target.value })}
+                                  placeholder="子卡片标题"
+                                  className="w-full rounded border border-white/8 bg-[#121216] px-2 py-0.5 text-[11.5px] font-medium text-zinc-100 outline-none focus:border-sky-400/70"
+                                />
+                                <input
+                                  value={it.sub ?? ''}
+                                  onChange={(e) => updateOneItem(idx, { sub: e.target.value })}
+                                  placeholder="副标题（可选）"
+                                  className="w-full rounded border border-white/6 bg-[#121216] px-2 py-0.5 text-[10.5px] text-zinc-400 outline-none focus:border-sky-400/70"
+                                />
+                              </div>
+
+                              <div className="flex flex-col gap-0.5 shrink-0">
+                                <div className="flex items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    title="上移"
+                                    disabled={idx === 0}
+                                    onClick={() => moveItem(idx, -1)}
+                                    className="p-0.5 rounded text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-25 cursor-pointer"
+                                  >
+                                    <ArrowUp size={11} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="下移"
+                                    disabled={idx === items.length - 1}
+                                    onClick={() => moveItem(idx, 1)}
+                                    className="p-0.5 rounded text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-25 cursor-pointer"
+                                  >
+                                    <ArrowDown size={11} />
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  title="删除该子卡片"
+                                  onClick={() => removeItem(idx)}
+                                  className="p-0.5 rounded text-zinc-500 hover:bg-red-500/15 hover:text-red-300 cursor-pointer flex items-center justify-center"
+                                >
+                                  <X size={11} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {pickingGridItemIdx === idx && (
+                              <IconPickerGrid
+                                compact
+                                value={it.icon || 'layers'}
+                                onSelect={(ic) => {
+                                  updateOneItem(idx, { icon: ic });
+                                  setPickingGridItemIdx(null);
+                                }}
+                                onClose={() => setPickingGridItemIdx(null)}
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={addItem}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/20 bg-white/[0.03] py-1.5 text-xs text-zinc-200 hover:border-white/45 hover:bg-white/[0.08] cursor-pointer transition-colors"
+                      >
+                        <Plus size={13} /> 添加子卡片
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] text-zinc-500">每行一项：标题 | 副标题 | 图标名</span>
+                      <textarea
+                        rows={5}
+                        className={inputCls}
+                        value={items.map((it) => `${it.title} | ${it.sub ?? ''} | ${it.icon ?? 'layers'}`).join('\n')}
+                        onChange={(e) => {
+                          const next = e.target.value
+                            .split('\n')
+                            .map((l) => l.trim())
+                            .filter(Boolean)
+                            .map((l) => {
+                              const [t, s, ic] = l.split('|').map((x) => x.trim());
+                              return { title: t || 'Item', sub: s || '', icon: ic || 'layers' };
+                            });
+                          updateGridItems(next);
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
+              );
+            })()}
+
+            <details className="rounded-lg border border-white/8 bg-[#0b0b0e] px-2.5 py-2">
+              <summary className="text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer select-none">
+                精确坐标与尺寸（X:{Math.round(selectedNode.x ?? 0)} Y:{Math.round(selectedNode.y ?? 0)} · {Math.round(selectedNode.w ?? 0)}×{Math.round(selectedNode.h ?? 0)}）
+              </summary>
+              <div className="grid grid-cols-4 gap-1.5 mt-2">
+                {(['x', 'y', 'w', 'h'] as const).map((k) => (
+                  <div key={k} className="flex flex-col gap-1">
+                    <label className={labelCls}>{k.toUpperCase()}</label>
+                    <input
+                      type="number"
+                      min={k === 'w' ? 40 : k === 'h' ? 24 : undefined}
+                      className={inputCls}
+                      value={Math.round(selectedNode[k] ?? 0)}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        if (!Number.isFinite(raw)) return;
+                        const val = k === 'w' ? Math.max(40, raw) : k === 'h' ? Math.max(24, raw) : raw;
+                        updateNode(selectedNode.id, { [k]: val });
+                      }}
+                    />
+                  </div>
+                ))}
               </div>
-            )}
-
-            <div className="grid grid-cols-4 gap-1.5">
-              {(['x', 'y', 'w', 'h'] as const).map((k) => (
-                <div key={k} className="flex flex-col gap-1">
-                  <label className={labelCls}>{k.toUpperCase()}</label>
-                  <input
-                    type="number"
-                    min={k === 'w' ? 40 : k === 'h' ? 24 : undefined}
-                    className={inputCls}
-                    value={Math.round(selectedNode[k] ?? 0)}
-                    onChange={(e) => {
-                      const raw = Number(e.target.value);
-                      if (!Number.isFinite(raw)) return;
-                      const val = k === 'w' ? Math.max(40, raw) : k === 'h' ? Math.max(24, raw) : raw;
-                      updateNode(selectedNode.id, { [k]: val });
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
+            </details>
 
             <button type="button" onClick={() => deleteNode(selectedNode.id)} className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">
               <Trash2 size={13} /> 删除该节点
@@ -598,24 +889,39 @@ export const Inspector: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex flex-col gap-1">
-                <label className={labelCls}>起点标记</label>
-                <select className={inputCls} value={selectedEdge.markerStart ?? 'dot'} onChange={(e) => updateEdge(selectedEdge.id, { markerStart: e.target.value as EdgeMarker })}>
-                  <option value="dot">空心圆</option>
-                  <option value="arrow">箭头</option>
-                  <option value="diamond">菱形</option>
-                  <option value="none">无</option>
-                </select>
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className={labelCls}>终点标记</label>
-                <select className={inputCls} value={selectedEdge.markerEnd ?? 'dot'} onChange={(e) => updateEdge(selectedEdge.id, { markerEnd: e.target.value as EdgeMarker })}>
-                  <option value="dot">空心圆</option>
-                  <option value="arrow">箭头</option>
-                  <option value="diamond">菱形</option>
-                  <option value="none">无</option>
-                </select>
+            <div className="flex flex-col gap-1.5">
+              <label className={labelCls}>起点 / 终点样式</label>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] text-zinc-500">起点</span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {MARKER_LABELS.map(([m, txt]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => updateEdge(selectedEdge.id, { markerStart: m })}
+                        className={`py-1 rounded border text-[10.5px] cursor-pointer ${(selectedEdge.markerStart ?? 'dot') === m ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}
+                      >
+                        {txt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] text-zinc-500">终点</span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {MARKER_LABELS.map(([m, txt]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => updateEdge(selectedEdge.id, { markerEnd: m })}
+                        className={`py-1 rounded border text-[10.5px] cursor-pointer ${(selectedEdge.markerEnd ?? 'dot') === m ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}
+                      >
+                        {txt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -630,26 +936,60 @@ export const Inspector: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <div className="flex flex-col gap-1">
                 <label className={labelCls}>起点锚点</label>
-                <select className={inputCls} value={selectedEdge.fromPort ?? 'bottom'} onChange={(e) => updateEdge(selectedEdge.id, { fromPort: e.target.value as PortSide })}>
-                  {(['top', 'bottom', 'left', 'right'] as const).map((p) => <option key={p} value={p}>{p}</option>)}
-                </select>
+                <div className="grid grid-cols-4 gap-1">
+                  {PORT_LABELS.map(([p, txt]) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => updateEdge(selectedEdge.id, { fromPort: p })}
+                      className={`py-1 rounded border text-[10.5px] cursor-pointer ${(selectedEdge.fromPort ?? 'bottom') === p ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}
+                    >
+                      {txt}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="flex flex-col gap-1">
                 <label className={labelCls}>终点锚点</label>
-                <select className={inputCls} value={selectedEdge.toPort ?? 'top'} onChange={(e) => updateEdge(selectedEdge.id, { toPort: e.target.value as PortSide })}>
-                  {(['top', 'bottom', 'left', 'right'] as const).map((p) => <option key={p} value={p}>{p}</option>)}
-                </select>
+                <div className="grid grid-cols-4 gap-1">
+                  {PORT_LABELS.map(([p, txt]) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => updateEdge(selectedEdge.id, { toPort: p })}
+                      className={`py-1 rounded border text-[10.5px] cursor-pointer ${(selectedEdge.toPort ?? 'top') === p ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}
+                    >
+                      {txt}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex flex-col gap-1">
-                <label className={labelCls}>线宽</label>
-                <select className={inputCls} value={String(selectedEdge.strokeWidth ?? 1.3)} onChange={(e) => updateEdge(selectedEdge.id, { strokeWidth: Number(e.target.value) })}>
-                  <option value="1.3">细</option>
-                  <option value="2">中</option>
-                  <option value="3">粗</option>
-                </select>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label className={labelCls}>线条粗细</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  [1.3, '细', 'h-[1.5px]'],
+                  [2, '中', 'h-[2.5px]'],
+                  [3, '粗', 'h-[3.5px]'],
+                ] as const).map(([w, label, barCls]) => {
+                  const active = Math.abs((selectedEdge.strokeWidth ?? 1.3) - w) < 0.35;
+                  return (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => updateEdge(selectedEdge.id, { strokeWidth: w })}
+                      className={`py-1.5 px-2 rounded-md border flex items-center justify-center gap-1.5 text-[11px] cursor-pointer ${active ? 'border-white bg-white/15 text-white font-medium' : 'border-white/10 bg-[#0b0b0e] text-zinc-400'}`}
+                    >
+                      <span className={`w-5 rounded-full bg-current ${barCls}`} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
