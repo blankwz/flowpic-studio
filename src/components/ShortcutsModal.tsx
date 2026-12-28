@@ -69,7 +69,9 @@ const GROUPS: ShortcutGroup[] = [
   {
     title: '演示与全局检索',
     items: [
-      { keys: ['Ctrl', 'K'], desc: '打开全局命令面板（跨子画布搜索并定位节点）' },
+      { keys: ['Ctrl', 'K'], desc: '打开全局命令面板（跨子画布搜索与快捷命令）' },
+      { keys: ['Ctrl', 'F'], desc: '画布内实时节点查找并逐个居中定位高亮' },
+      { keys: ['L'], desc: '演示模式下开启 / 关闭激光笔高亮光圈' },
       { keys: ['Space'], desc: '演示模式下暂停 / 继续自动播放' },
       { keys: ['←', '→'], desc: '切换上一个 / 下一个演示分镜' },
       { keys: ['?'], desc: '打开或关闭快捷键总览面板' },

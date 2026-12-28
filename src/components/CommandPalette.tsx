@@ -19,6 +19,7 @@ import {
   copyMermaidToClipboard,
   copyStagePNGToClipboard,
   exportJSON,
+  exportMarkdownDoc,
   exportStagePNG,
   exportStageSVG,
   exportStandaloneHTML,
@@ -82,6 +83,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     navigateToNode,
     runAutoLayout,
     optimizeEdgePorts,
+    cleanupDanglingEdges,
     resetViewport,
     fitViewportToNodes,
     toggleZenMode,
@@ -346,6 +348,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
+        id: 'act:cleanup-edges',
+        title: '画布拓扑自检与清理悬空连线',
+        subtitle: '自动移除指向已删除节点的失效连线并汇报健康度',
+        icon: <Wand2 size={13} />,
+        run: () => {
+          cleanupDanglingEdges();
+          onClose();
+        },
+      },
+      {
+        id: 'act:md-doc',
+        title: '导出 Markdown 架构说明文档 (.md)',
+        subtitle: '包含 Mermaid 拓扑图、节点表、流向列表与分镜讲解稿',
+        icon: <FileCode2 size={13} />,
+        run: () => {
+          exportMarkdownDoc(doc);
+          notify('已导出 Markdown 架构说明文档');
+          onClose();
+        },
+      },
+      {
         id: 'act:png-transparent',
         title: '导出透明背景高清 PNG',
         subtitle: '去除深色背景底板，适合贴入浅色 PPT 或文档',
@@ -430,6 +453,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setSceneIdx,
     runAutoLayout,
     optimizeEdgePorts,
+    cleanupDanglingEdges,
     resetViewport,
     fitViewportToNodes,
     toggleZenMode,

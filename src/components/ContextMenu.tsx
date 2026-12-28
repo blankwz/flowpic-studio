@@ -73,6 +73,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose, onEditE
     spotlightWithNeighbors,
     updateEdge,
     reverseEdge,
+    applyEdgeStyleToAll,
+    selectConnectedNodes,
     deleteEdge,
     addScene,
     runAutoLayout,
@@ -145,6 +147,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose, onEditE
         <button type="button" className={itemCls} onClick={() => { startConnectFrom(nodeId); onClose(); }}>
           <span className="inline-flex items-center gap-2"><GitCommitHorizontal size={13} /> 从此节点连线</span>
         </button>
+        <button type="button" className={itemCls} onClick={() => { setMode('edit'); selectConnectedNodes(nodeId, 'both'); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Sparkles size={13} /> 选中整条关联链路</span>
+        </button>
+        <div className="grid grid-cols-2 gap-1 px-1 pb-0.5">
+          <button type="button" onClick={() => { setMode('edit'); selectConnectedNodes(nodeId, 'upstream'); onClose(); }} className="rounded-md border border-white/10 bg-white/[0.03] py-1 text-[10.5px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer">
+            仅选上游
+          </button>
+          <button type="button" onClick={() => { setMode('edit'); selectConnectedNodes(nodeId, 'downstream'); onClose(); }} className="rounded-md border border-white/10 bg-white/[0.03] py-1 text-[10.5px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer">
+            仅选下游
+          </button>
+        </div>
         <button type="button" className={itemCls} onClick={() => { setMode('edit'); if (!selectedNodeIds.includes(nodeId)) select('node', nodeId); copySelectedNodes(); onClose(); }}>
           <span className="inline-flex items-center gap-2"><Copy size={13} /> 复制（可跨画布粘贴）</span>
           <span className="text-[10px] text-zinc-500">Ctrl+C</span>
@@ -273,6 +286,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose, onEditE
         </button>
         <button type="button" className={itemCls} onClick={() => { updateEdge(edgeId, { pulse: edge.pulse === false }); onClose(); }}>
           <span className="inline-flex items-center gap-2"><Sparkles size={13} /> {edge.pulse === false ? '开启流动光点' : '关闭流动光点'}</span>
+        </button>
+        <button type="button" className={itemCls} onClick={() => { updateEdge(edgeId, { labelX: undefined, labelY: undefined }); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Wand2 size={13} /> 复位标签居中位置</span>
+        </button>
+        <button type="button" className={itemCls} onClick={() => { applyEdgeStyleToAll(edgeId); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Paintbrush size={13} /> 同步此样式到全部连线</span>
         </button>
         {divider}
         <button type="button" className={dangerCls} onClick={() => { deleteEdge(edgeId); onClose(); }}>

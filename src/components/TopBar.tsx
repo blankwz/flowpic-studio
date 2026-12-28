@@ -25,7 +25,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
-import { copyMermaidToClipboard, copyStagePNGToClipboard, exportJSON, exportMermaidFile, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
+import { copyMermaidToClipboard, copyStagePNGToClipboard, exportJSON, exportMarkdownDoc, exportMermaidFile, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
 
 interface TopBarProps {
@@ -56,6 +56,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
     togglePlay,
     runAutoLayout,
     optimizeEdgePorts,
+    cleanupDanglingEdges,
     updateDocMeta,
     exitSubCanvas,
     undoDoc,
@@ -66,6 +67,15 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
   const [moreOpen, setMoreOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [histCount, setHistCount] = useState<{ past: number; future: number }>(() => {
+    const t = useFlowStore.temporal.getState();
+    return { past: t.pastStates.length, future: t.futureStates.length };
+  });
+  useEffect(() => {
+    return useFlowStore.temporal.subscribe((state) => {
+      setHistCount({ past: state.pastStates.length, future: state.futureStates.length });
+    });
+  }, []);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [canvasBg, setCanvasBg] = useState<'dots' | 'grid' | 'solid'>(() => {
@@ -304,8 +314,30 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
         )}
       </div>
 
-      {/* Streamlined Top-Right Controls: Mode, AI Studio, Export, More */}
+      {/* Streamlined Top-Right Controls: Undo/Redo, Mode, AI Studio, Export, More */}
       <div className="flex items-center gap-2 shrink-0">
+        {mode === 'edit' && (
+          <div className="hidden md:inline-flex items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5 gap-0.5">
+            <button
+              type="button"
+              disabled={histCount.past === 0}
+              title={`撤销 (Ctrl+Z) · 可撤销 ${histCount.past} 步`}
+              onClick={undoDoc}
+              className="p-1 rounded-md text-zinc-300 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
+            >
+              <Undo2 size={13} />
+            </button>
+            <button
+              type="button"
+              disabled={histCount.future === 0}
+              title={`重做 (Ctrl+Shift+Z) · 可重做 ${histCount.future} 步`}
+              onClick={redoDoc}
+              className="p-1 rounded-md text-zinc-300 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
+            >
+              <Redo2 size={13} />
+            </button>
+          </div>
+        )}
         {recording && (
           <button
             type="button"
@@ -409,6 +441,9 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
               <button type="button" onClick={() => { setExportOpen(false); exportMermaidFile(doc); notify('已导出 .mmd Mermaid 文件'); }} className={menuItemCls}>
                 下载 Mermaid (.mmd)
               </button>
+              <button type="button" onClick={() => { setExportOpen(false); exportMarkdownDoc(doc); notify('已导出 Markdown 架构说明文档 (.md)'); }} className={menuItemCls}>
+                Markdown 架构文档 (.md)
+              </button>
               <button type="button" onClick={() => { setExportOpen(false); exportJSON(doc); notify('已导出 .flowpic.json'); }} className={menuItemCls}>
                 FlowPic JSON 源码
               </button>
@@ -454,6 +489,9 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
                   </button>
                   <button type="button" onClick={() => { setMoreOpen(false); optimizeEdgePorts(); }} className={menuItemCls}>
                     <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> 优化全部连线端口</span>
+                  </button>
+                  <button type="button" onClick={() => { setMoreOpen(false); cleanupDanglingEdges(); }} className={menuItemCls}>
+                    <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> 拓扑自检与清理</span>
                   </button>
                   <div className="h-px bg-white/10 my-1" />
                   <button type="button" onClick={() => { setMoreOpen(false); undoDoc(); }} className={menuItemCls}>

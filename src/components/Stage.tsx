@@ -169,6 +169,12 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
   const [editingEdge, setEditingEdge] = useState<{ id: string; x: number; y: number } | null>(null);
   const [inlineEdgeLabel, setInlineEdgeLabel] = useState('');
   const [fileDragActive, setFileDragActive] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findIdx, setFindIdx] = useState(0);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const [laserOn, setLaserOn] = useState(false);
+  const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const [canvasBg, setCanvasBg] = useState<'dots' | 'grid' | 'solid'>(() => {
     try {
       const v = localStorage.getItem('flowpic_canvas_bg');
@@ -187,6 +193,52 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     window.addEventListener('flowpic:bg-change', onBg);
     return () => window.removeEventListener('flowpic:bg-change', onBg);
   }, []);
+
+  // Ctrl+F in-canvas node finder & L present-mode laser pointer
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName ?? '';
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFindOpen(true);
+        requestAnimationFrame(() => {
+          findInputRef.current?.focus();
+          findInputRef.current?.select();
+        });
+        return;
+      }
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (mode === 'present' && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setLaserOn((prev) => {
+          const next = !prev;
+          window.dispatchEvent(new CustomEvent('flowpic:laser-sync', { detail: next }));
+          return next;
+        });
+      }
+    };
+    const onToggleLaser = () => {
+      setLaserOn((prev) => {
+        const next = !prev;
+        window.dispatchEvent(new CustomEvent('flowpic:laser-sync', { detail: next }));
+        return next;
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('flowpic:toggle-laser', onToggleLaser);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('flowpic:toggle-laser', onToggleLaser);
+    };
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== 'present' && laserOn) {
+      setLaserOn(false);
+      setLaserPos(null);
+      window.dispatchEvent(new CustomEvent('flowpic:laser-sync', { detail: false }));
+    }
+  }, [mode, laserOn]);
   const [wireDraft, setWireDraft] = useState<WireDraft | null>(null);
   const [reconnectDraft, setReconnectDraft] = useState<ReconnectDraft | null>(null);
   const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null, spacings: [] });
@@ -224,6 +276,32 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     effectiveNodes.forEach((n) => m.set(n.id, n));
     return m;
   }, [effectiveNodes]);
+
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!findOpen || !q) return [] as EffectiveNode[];
+    return effectiveNodes.filter(
+      (n) =>
+        n.vis !== 'hidden' &&
+        (n.title.toLowerCase().includes(q) ||
+          (n.subtitle ?? '').toLowerCase().includes(q) ||
+          (n.badge ?? '').toLowerCase().includes(q))
+    );
+  }, [findOpen, findQuery, effectiveNodes]);
+
+  const findMatchIds = useMemo(() => new Set(findMatches.map((n) => n.id)), [findMatches]);
+
+  const jumpToFindMatch = (idx: number) => {
+    if (findMatches.length === 0) return;
+    const safeIdx = ((idx % findMatches.length) + findMatches.length) % findMatches.length;
+    setFindIdx(safeIdx);
+    const target = findMatches[safeIdx];
+    const nextZoom = Math.max(zoom, 1);
+    const cx = target.x + target.w / 2;
+    const cy = target.y + target.h / 2;
+    setViewport((STAGE_W / 2 - cx) * nextZoom, (STAGE_H / 2 - cy) * nextZoom, nextZoom);
+    if (mode === 'edit') select('node', target.id);
+  };
 
   const camera = useMemo(() => {
     if (mode === 'edit' || !scenesEnabled) return { scale: 1, tx: 0, ty: 0 };
@@ -838,6 +916,15 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
         if (e.button === 1) e.preventDefault();
       }}
       onPointerDown={handleViewportPointerDown}
+      onPointerMove={(e) => {
+        if (mode === 'present' && laserOn) {
+          const rect = e.currentTarget.getBoundingClientRect();
+          setLaserPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+        }
+      }}
+      onPointerLeave={() => {
+        if (laserPos) setLaserPos(null);
+      }}
       onWheel={handleWheel}
       onDragOver={(e) => {
         if (mode === 'edit' && e.dataTransfer.types.includes('application/flowpic-node-type')) {
@@ -1208,6 +1295,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
           <div className="absolute inset-0 z-20 pointer-events-none">
             {effectiveNodes.map((node) => {
               const isSelected = selectedNodeIds.includes(node.id) || (selectedType === 'node' && selectedId === node.id);
+              const isFindMatch = findMatchIds.has(node.id);
               const isSource = connectMode && connectSourceId === node.id;
               const isWireHover = wireDraft?.hoverTargetId === node.id || reconnectDraft?.hoverTargetId === node.id;
               const isDragging = draggingIds.has(node.id);
@@ -1246,7 +1334,9 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                   ? 'ring-2 ring-emerald-400/80 ring-offset-2 ring-offset-[#09090b]'
                   : isSelected && mode === 'edit' && !isNudging
                     ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
-                    : '';
+                    : isFindMatch
+                      ? 'ring-2 ring-amber-400/90 ring-offset-2 ring-offset-[#09090b]'
+                      : '';
 
               const frameStyle = getFrameInlineStyle(node.accent, node.borderStyle, isFocus, node.type === 'group');
               const pal = ACCENT_HEX[node.accent] ?? ACCENT_HEX.neutral;
@@ -1739,6 +1829,78 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
           <Maximize2 size={12} />
         </button>
       </div>
+
+      {/* Ctrl+F In-Canvas Node Finder */}
+      {findOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-3.5 right-4 z-45 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#121216]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl text-xs"
+        >
+          <input
+            ref={findInputRef}
+            value={findQuery}
+            onChange={(e) => {
+              setFindQuery(e.target.value);
+              setFindIdx(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                jumpToFindMatch(e.shiftKey ? findIdx - 1 : findIdx + 1);
+              } else if (e.key === 'Escape') {
+                setFindOpen(false);
+                setFindQuery('');
+              }
+            }}
+            placeholder="查找画布节点 (Enter 跳转)..."
+            className="w-44 bg-transparent text-xs text-zinc-100 placeholder-zinc-500 outline-none"
+          />
+          <span className="text-[10.5px] font-mono text-zinc-400 tabular-nums min-w-[34px] text-center">
+            {findMatches.length > 0 ? `${(findIdx % findMatches.length) + 1}/${findMatches.length}` : findQuery.trim() ? '0/0' : ''}
+          </span>
+          <button
+            type="button"
+            disabled={findMatches.length === 0}
+            onClick={() => jumpToFindMatch(findIdx - 1)}
+            className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-300 hover:bg-white/12 disabled:opacity-30 cursor-pointer"
+          >
+            上一个
+          </button>
+          <button
+            type="button"
+            disabled={findMatches.length === 0}
+            onClick={() => jumpToFindMatch(findIdx + 1)}
+            className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-300 hover:bg-white/12 disabled:opacity-30 cursor-pointer"
+          >
+            下一个
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFindOpen(false);
+              setFindQuery('');
+            }}
+            className="px-1.5 py-0.5 rounded text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+          >
+            关闭
+          </button>
+        </div>
+      )}
+
+      {/* Present-mode Laser Pointer Aura */}
+      {mode === 'present' && laserOn && laserPos && (
+        <div
+          style={{
+            left: laserPos.x,
+            top: laserPos.y,
+            transform: 'translate(-50%, -50%)',
+          }}
+          className="pointer-events-none absolute z-50 w-9 h-9 rounded-full border border-rose-400/75 bg-rose-500/20 shadow-[0_0_24px_rgba(251,113,133,0.75)] flex items-center justify-center"
+        >
+          <span className="w-2 h-2 rounded-full bg-rose-300 shadow-[0_0_10px_rgba(253,164,175,0.95)]" />
+        </div>
+      )}
 
       {fileDragActive && (
         <div className="pointer-events-none absolute inset-4 z-50 rounded-2xl border-2 border-dashed border-sky-400/70 bg-[#09090b]/80 backdrop-blur-sm flex items-center justify-center">

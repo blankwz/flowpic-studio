@@ -121,6 +121,7 @@ export const Inspector: React.FC = () => {
     enterSubCanvas,
     unpackSubCanvas,
     updateEdge,
+    applyEdgeStyleToAll,
     deleteEdge,
     updateCurrentScene,
     setSceneNodeState,
@@ -1094,7 +1095,15 @@ export const Inspector: React.FC = () => {
               沿路径流动光点脉冲
             </label>
 
-            <button type="button" onClick={() => deleteEdge(selectedEdge.id)} className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => applyEdgeStyleToAll(selectedEdge.id)}
+              className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] py-1.5 text-xs text-zinc-100 hover:bg-white/12 cursor-pointer"
+            >
+              <Wand2 size={12} /> 将此样式应用到全部连线
+            </button>
+
+            <button type="button" onClick={() => deleteEdge(selectedEdge.id)} className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400/25 bg-red-500/10 py-2 text-xs text-red-300 hover:bg-red-500/20 cursor-pointer">
               <Trash2 size={13} /> 删除该连线
             </button>
           </>

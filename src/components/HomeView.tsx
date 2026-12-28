@@ -124,6 +124,7 @@ export const HomeView: React.FC = () => {
   } = useFlowStore();
 
   const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'updated' | 'title' | 'size'>('updated');
   const [tplFilter, setTplFilter] = useState<'all' | 'diagram' | 'present'>('all');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState('');
@@ -132,13 +133,22 @@ export const HomeView: React.FC = () => {
 
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter(
-      (p) =>
-        p.doc.title.toLowerCase().includes(q) ||
-        (p.doc.subtitle ?? '').toLowerCase().includes(q)
-    );
-  }, [projects, query]);
+    const list = q
+      ? projects.filter(
+          (p) =>
+            p.doc.title.toLowerCase().includes(q) ||
+            (p.doc.subtitle ?? '').toLowerCase().includes(q)
+        )
+      : [...projects];
+    if (sortBy === 'title') {
+      list.sort((a, b) => a.doc.title.localeCompare(b.doc.title, 'zh-CN'));
+    } else if (sortBy === 'size') {
+      list.sort((a, b) => b.doc.nodes.length - a.doc.nodes.length);
+    } else {
+      list.sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+    return list;
+  }, [projects, query, sortBy]);
 
   const filteredTemplates = useMemo(() => {
     if (tplFilter === 'diagram') return PRESET_CATALOG.filter((t) => t.key === 'blank');
@@ -302,7 +312,27 @@ export const HomeView: React.FC = () => {
                   {filteredProjects.length}
                 </span>
               </div>
-              <span className="text-[11px] text-zinc-500">本地 IndexedDB 自动持久化保存</span>
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center rounded-lg border border-white/10 bg-[#121216] p-0.5 text-[11px]">
+                  {([
+                    ['updated', '最近修改'],
+                    ['title', '按名称'],
+                    ['size', '按规模'],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSortBy(key)}
+                      className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                        sortBy === key ? 'bg-white/14 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="hidden md:inline text-[11px] text-zinc-500">本地 IndexedDB 自动持久化保存</span>
+              </div>
             </div>
 
             {filteredProjects.length === 0 ? (

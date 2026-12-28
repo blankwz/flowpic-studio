@@ -306,6 +306,9 @@ interface FlowState {
   updateEdge: (id: string, patch: Partial<FlowEdge>) => void;
   reverseEdge: (id: string) => void;
   optimizeEdgePorts: () => void;
+  applyEdgeStyleToAll: (edgeId: string) => void;
+  cleanupDanglingEdges: () => void;
+  selectConnectedNodes: (nodeId: string, dir?: 'upstream' | 'downstream' | 'both') => void;
   deleteEdge: (id: string) => void;
   addScene: () => void;
   duplicateScene: () => void;
@@ -1915,6 +1918,72 @@ export const useFlowStore = create<FlowState>()(
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
         set({ projects: nextProjects, doc: next });
         get().notify(`已按最短几何路径重绑 ${nextEdges.length} 条连线端口`);
+      },
+
+      applyEdgeStyleToAll: (edgeId) => {
+        const { doc, projects, activeProjectId, navPath } = get();
+        const src = doc.edges.find((e) => e.id === edgeId);
+        if (!src || doc.edges.length <= 1) return;
+        const stylePatch: Partial<FlowEdge> = {
+          curve: src.curve,
+          strokeStyle: src.strokeStyle,
+          dashed: src.dashed,
+          markerStart: src.markerStart,
+          markerEnd: src.markerEnd,
+          color: src.color,
+          strokeWidth: src.strokeWidth,
+          pulse: src.pulse,
+        };
+        const next: FlowPicDocument = {
+          ...doc,
+          edges: doc.edges.map((e) => ({ ...e, ...stylePatch })),
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
+        get().notify(`已将当前连线样式同步至全部 ${next.edges.length} 条连线`);
+      },
+
+      cleanupDanglingEdges: () => {
+        const { doc, projects, activeProjectId, navPath } = get();
+        const nodeIds = new Set(doc.nodes.map((n) => n.id));
+        const validEdges = doc.edges.filter((e) => nodeIds.has(e.from) && nodeIds.has(e.to));
+        const removed = doc.edges.length - validEdges.length;
+        if (removed === 0) {
+          get().notify(`画布拓扑健康：${doc.nodes.length} 节点 · ${doc.edges.length} 连线，无悬空连线`);
+          return;
+        }
+        const next: FlowPicDocument = { ...doc, edges: validEdges };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
+        set({ projects: nextProjects, doc: next });
+        get().notify(`已清理 ${removed} 条悬空失效连线`);
+      },
+
+      selectConnectedNodes: (nodeId, dir = 'both') => {
+        const { doc } = get();
+        const visited = new Set<string>([nodeId]);
+        const queue: string[] = [nodeId];
+        while (queue.length > 0) {
+          const cur = queue.shift()!;
+          for (const e of doc.edges) {
+            if ((dir === 'downstream' || dir === 'both') && e.from === cur && !visited.has(e.to)) {
+              visited.add(e.to);
+              queue.push(e.to);
+            }
+            if ((dir === 'upstream' || dir === 'both') && e.to === cur && !visited.has(e.from)) {
+              visited.add(e.from);
+              queue.push(e.from);
+            }
+          }
+        }
+        const ids = Array.from(visited);
+        set({
+          selectedType: 'node',
+          selectedId: nodeId,
+          selectedNodeIds: ids,
+          inspectorTab: 'element',
+        });
+        const dirLabel = dir === 'upstream' ? '上游' : dir === 'downstream' ? '下游' : '上下游关联';
+        get().notify(`已选中 ${ids.length} 个${dirLabel}链路节点`);
       },
 
       updateNode: (id, patch) => {

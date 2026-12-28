@@ -50,6 +50,48 @@ export async function copyMermaidToClipboard(doc: FlowPicDocument): Promise<stri
   return code;
 }
 
+/**
+ * Exports the architecture diagram as a clean, structured Markdown specification document
+ * with an embedded Mermaid diagram, node inventory table, edge flows, and scene narrations.
+ */
+export function exportMarkdownDoc(doc: FlowPicDocument) {
+  const lines: string[] = [];
+  lines.push(`# ${doc.title || 'FlowPic Architecture'}`);
+  if (doc.subtitle) lines.push('', `> ${doc.subtitle}`);
+  lines.push('', '## 架构拓扑图（Mermaid）', '', '```mermaid', exportToMermaid(doc), '```');
+
+  if (doc.nodes.length > 0) {
+    lines.push('', '## 节点清单', '', '| ID | 名称 | 类型 | 说明 | 标签 |', '| --- | --- | --- | --- | --- |');
+    doc.nodes.forEach((n) => {
+      const clean = (v?: string) => (v ?? '').replace(/\|/g, '/').replace(/\r?\n/g, ' ').trim();
+      lines.push(`| \`${clean(n.id)}\` | ${clean(n.title)} | ${clean(n.type)} | ${clean(n.subtitle)} | ${clean(n.badge)} |`);
+    });
+  }
+
+  if (doc.edges.length > 0) {
+    const titleMap = new Map(doc.nodes.map((n) => [n.id, n.title || n.id]));
+    lines.push('', '## 调用与数据流向', '');
+    doc.edges.forEach((e) => {
+      const fromName = titleMap.get(e.from) ?? e.from;
+      const toName = titleMap.get(e.to) ?? e.to;
+      lines.push(`- **${fromName}** -> **${toName}**${e.label ? `：${e.label}` : ''}`);
+    });
+  }
+
+  if (doc.enableScenes !== false && doc.scenes.length > 0) {
+    lines.push('', '## 分镜讲解稿', '');
+    doc.scenes.forEach((sc, i) => {
+      lines.push(`### ${i + 1}. ${sc.label}`);
+      if (sc.captionZh) lines.push('', sc.captionZh);
+      if (sc.captionEn) lines.push('', `*${sc.captionEn}*`);
+      lines.push('');
+    });
+  }
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+  downloadBlob(blob, `${slug(doc.title)}_architecture.md`);
+}
+
 function computeExportBounds(doc?: FlowPicDocument, sceneIdx = 0): { minX: number; minY: number; width: number; height: number } {
   if (!doc || doc.nodes.length === 0) {
     return { minX: 0, minY: 0, width: STAGE_W, height: STAGE_H };

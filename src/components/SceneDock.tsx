@@ -28,7 +28,16 @@ export const SceneDock: React.FC = () => {
   const [draftLabel, setDraftLabel] = useState('');
   const [idleHidden, setIdleHidden] = useState(false);
   const [dockHovered, setDockHovered] = useState(false);
+  const [laserOn, setLaserOn] = useState(false);
   const progressRef = useRef(0);
+
+  useEffect(() => {
+    const onLaser = (e: Event) => {
+      setLaserOn(Boolean((e as CustomEvent<boolean>).detail));
+    };
+    window.addEventListener('flowpic:laser-sync', onLaser);
+    return () => window.removeEventListener('flowpic:laser-sync', onLaser);
+  }, []);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
   const scenesEnabled = doc.enableScenes !== false;
@@ -246,6 +255,16 @@ export const SceneDock: React.FC = () => {
                 className="px-1.5 py-1 rounded-md text-[10.5px] font-mono text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer tabular-nums"
               >
                 {(currentSpeed / 1000).toFixed(1)}s
+              </button>
+              <button
+                type="button"
+                title="切换演示激光笔高亮光圈 (L)"
+                onClick={() => window.dispatchEvent(new CustomEvent('flowpic:toggle-laser'))}
+                className={`px-1.5 py-1 rounded-md text-[10.5px] cursor-pointer transition-colors ${
+                  laserOn ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50' : 'text-zinc-400 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                激光笔
               </button>
               <button
                 type="button"
