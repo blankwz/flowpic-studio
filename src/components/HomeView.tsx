@@ -179,9 +179,7 @@ export const HomeView: React.FC = () => {
       {/* Top Studio Header */}
       <header className="h-14 min-h-14 px-6 border-b border-white/[0.07] bg-[#09090b]/88 backdrop-blur-md flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-white text-[#09090b] flex items-center justify-center">
-            <Layers size={15} />
-          </div>
+          <img src="/icon.svg" alt="FlowPic Studio" className="w-7 h-7 rounded-lg shrink-0" />
           <span className="text-[15px] font-semibold tracking-tight text-white">FlowPic Studio</span>
           <span className="rounded-md border border-white/12 bg-white/[0.05] px-1.5 py-0.5 text-[10.5px] font-mono text-zinc-400">
             v{__APP_VERSION__}

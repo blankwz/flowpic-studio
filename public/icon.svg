@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#191920" />
+      <stop offset="100%" stop-color="#09090b" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e0f2fe" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Obsidian Rounded Squircle -->
+  <rect x="6" y="6" width="244" height="244" rx="54" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.16" stroke-width="4" />
+
+  <!-- Subtle Orthogonal Connectors -->
+  <path
+    d="M 134 84 L 158 84 Q 170 84 170 96 L 170 148"
+    fill="none"
+    stroke="url(#accent)"
+    stroke-width="10"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M 86 112 L 86 164 Q 86 176 98 176 L 122 176"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.28"
+    stroke-width="8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Top-Left Primary Card Node -->
+  <rect x="44" y="54" width="90" height="58" rx="15" fill="#141419" stroke="#f4f4f5" stroke-width="8" />
+  <rect x="64" y="77" width="42" height="12" rx="6" fill="#f4f4f5" />
+
+  <!-- Bottom-Right Active Focus Node -->
+  <rect x="122" y="146" width="90" height="58" rx="15" fill="#101826" stroke="#7dd3fc" stroke-width="8" />
+  <rect x="142" y="169" width="42" height="12" rx="6" fill="#7dd3fc" />
+
+  <!-- Glowing Live Flow Pulse Dot -->
+  <circle cx="170" cy="96" r="11" fill="#38bdf8" filter="url(#glow)" />
+  <circle cx="170" cy="96" r="5" fill="#ffffff" />
+</svg>

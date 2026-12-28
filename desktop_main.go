@@ -5,11 +5,11 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"io"
 	"io/fs"
 	"mime"
 	"net"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
@@ -28,7 +28,7 @@ const (
 	healthPath  = "/__flowpic_health"
 	ssePath     = "/__flowpic_sse"
 	magpieProxy = "/__magpie/"
-	healthToken = "flowpic-studio-v1.3.1"
+	healthToken = "flowpic-studio-v1.3.2"
 )
 
 const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`
@@ -145,6 +145,8 @@ func registerSafeMimeTypes() {
 	_ = mime.AddExtensionType(".mjs", "application/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
 	_ = mime.AddExtensionType(".svg", "image/svg+xml")
+	_ = mime.AddExtensionType(".ico", "image/x-icon")
+	_ = mime.AddExtensionType(".png", "image/png")
 	_ = mime.AddExtensionType(".json", "application/json; charset=utf-8")
 	_ = mime.AddExtensionType(".wasm", "application/wasm")
 }
@@ -171,21 +173,43 @@ func handleMagpieProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "magpie proxy path or method not allowed", http.StatusForbidden)
 		return
 	}
-	proxy := httputil.NewSingleHostReverseProxy(parsed)
-	origDirector := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		origDirector(req)
-		req.URL.Path = trimmedPath
-		req.URL.RawQuery = r.URL.RawQuery
-		req.Host = parsed.Host
-		req.Header.Del("X-Magpie-Target")
+	// Make a direct local request instead of httputil.ReverseProxy so Go NEVER injects
+	// X-Forwarded-For / Forwarded / Via headers (Magpie rejects requests carrying proxy headers with HTTP 403).
+	targetURL := fmt.Sprintf("%s://%s%s", parsed.Scheme, parsed.Host, trimmedPath)
+	if r.URL.RawQuery != "" {
+		targetURL += "?" + r.URL.RawQuery
 	}
-	proxy.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, proxyErr error) {
-		rw.Header().Set("Content-Type", "application/json; charset=utf-8")
-		rw.WriteHeader(http.StatusBadGateway)
-		_, _ = rw.Write([]byte(fmt.Sprintf(`{"error":{"message":"无法连接本地 Magpie (%s): %s"}}`, parsed.Host, proxyErr.Error())))
+	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
+	if err != nil {
+		http.Error(w, "failed to build upstream request", http.StatusBadRequest)
+		return
 	}
-	proxy.ServeHTTP(w, r)
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		upReq.Header.Set("Content-Type", ct)
+	}
+	if acc := r.Header.Get("Accept"); acc != "" {
+		upReq.Header.Set("Accept", acc)
+	}
+	if auth := r.Header.Get("Authorization"); auth != "" {
+		upReq.Header.Set("Authorization", auth)
+	}
+	client := &http.Client{Timeout: 180 * time.Second}
+	resp, err := client.Do(upReq)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"error":{"message":"无法连接本地 Magpie (%s): %s"}}`, parsed.Host, err.Error())))
+		return
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	} else {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
 }
 
 func buildHandler(tracker *lifecycleTracker) http.Handler {
@@ -208,10 +232,6 @@ func buildHandler(tracker *lifecycleTracker) http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/favicon.ico":
-			w.WriteHeader(http.StatusNoContent)
-			return
-
 		case healthPath:
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")

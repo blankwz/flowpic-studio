@@ -17,7 +17,19 @@ export default defineConfig({
       '/__magpie': {
         target: 'http://127.0.0.1:3425',
         changeOrigin: true,
+        xfwd: false,
         rewrite: (p) => p.replace(/^\/__magpie/, ''),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq) => {
+            proxyReq.removeHeader('x-forwarded-for');
+            proxyReq.removeHeader('x-forwarded-host');
+            proxyReq.removeHeader('x-forwarded-proto');
+            proxyReq.removeHeader('forwarded');
+            proxyReq.removeHeader('x-real-ip');
+            proxyReq.removeHeader('via');
+            proxyReq.removeHeader('origin');
+          });
+        },
       },
     },
   },
