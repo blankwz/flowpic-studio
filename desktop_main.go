@@ -28,7 +28,7 @@ const (
 	healthPath  = "/__flowpic_health"
 	ssePath     = "/__flowpic_sse"
 	magpieProxy = "/__magpie/"
-	healthToken = "flowpic-studio-v1.4.0"
+	healthToken = "flowpic-studio-v1.5.0"
 )
 
 const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`
@@ -208,7 +208,22 @@ func handleMagpieProxy(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(resp.StatusCode)
+	if flusher, ok := w.(http.Flusher); ok && strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+		buf := make([]byte, 4096)
+		for {
+			n, readErr := resp.Body.Read(buf)
+			if n > 0 {
+				_, _ = w.Write(buf[:n])
+				flusher.Flush()
+			}
+			if readErr != nil {
+				break
+			}
+		}
+		return
+	}
 	_, _ = io.Copy(w, resp.Body)
 }
 
