@@ -187,6 +187,7 @@ interface FlowState {
   mode: AppMode;
   activeTool: CanvasTool;
   spotlightBrush: boolean;
+  zenMode: boolean;
   isPlaying: boolean;
   selectedType: 'node' | 'edge' | null;
   selectedId: string | null;
@@ -195,7 +196,21 @@ interface FlowState {
   connectMode: boolean;
   connectSourceId: string | null;
   clipboard: { nodes: FlowNode[]; edges: FlowEdge[]; pasteCount: number } | null;
+  styleClipboard: Pick<FlowNode, 'accent' | 'borderStyle' | 'status' | 'fontSize'> | null;
   toast: string | null;
+
+  // Power-User v1.2 Actions (Excalidraw / tldraw / React Flow)
+  toggleZenMode: () => void;
+  copyNodeStyle: () => void;
+  pasteNodeStyle: () => void;
+  toggleLockSelectedNodes: () => void;
+  nudgeSelectedNodes: (dx: number, dy: number) => void;
+  spawnConnectedNode: (dir: 'up' | 'down' | 'left' | 'right') => void;
+  navigateConnectedNode: (dir: 'up' | 'down' | 'left' | 'right') => void;
+  fitViewportToNodes: (onlySelected?: boolean) => void;
+  addNodeAndConnect: (fromId: string, fromPort: PortSide, targetX: number, targetY: number) => void;
+  reconnectEdge: (edgeId: string, end: 'from' | 'to', targetNodeId: string, targetPort: PortSide) => void;
+  cloneNodesAtOffsets: (ids: string[], dx: number, dy: number) => string[];
 
   // Cross-canvas Clipboard & Selection
   copySelectedNodes: () => void;
@@ -318,6 +333,7 @@ export const useFlowStore = create<FlowState>()(
       mode: bootDoc.enableScenes === false ? 'edit' : 'present',
       activeTool: 'select',
       spotlightBrush: false,
+      zenMode: false,
       isPlaying: bootDoc.enableScenes !== false,
       selectedType: null,
       selectedId: null,
@@ -326,10 +342,397 @@ export const useFlowStore = create<FlowState>()(
       connectMode: false,
       connectSourceId: null,
       clipboard: null,
+      styleClipboard: null,
       toast: null,
       panX: 0,
       panY: 0,
       zoom: 1,
+
+      toggleZenMode: () => {
+        const next = !get().zenMode;
+        set({ zenMode: next });
+        get().notify(next ? '已进入禅模式（按 Alt+Z 或 Esc 恢复面板）' : '已退出禅模式');
+      },
+
+      copyNodeStyle: () => {
+        const { doc, selectedType, selectedId, selectedNodeIds } = get();
+        const id = selectedNodeIds[0] ?? (selectedType === 'node' ? selectedId : null);
+        const node = id ? doc.nodes.find((n) => n.id === id) : undefined;
+        if (!node) {
+          get().notify('请先选中一个节点再复制样式');
+          return;
+        }
+        set({
+          styleClipboard: {
+            accent: node.accent ?? 'neutral',
+            borderStyle: node.borderStyle ?? 'solid',
+            status: node.status ?? 'none',
+            fontSize: node.fontSize,
+          },
+        });
+        get().notify('已复制节点样式（Ctrl+Alt+V 粘贴到其他节点）');
+      },
+
+      pasteNodeStyle: () => {
+        const { styleClipboard, doc, selectedNodeIds, selectedType, selectedId, projects, activeProjectId, navPath } = get();
+        if (!styleClipboard) {
+          get().notify('样式剪贴板为空，请先按 Ctrl+Alt+C 复制样式');
+          return;
+        }
+        const ids =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : selectedType === 'node' && selectedId
+              ? [selectedId]
+              : [];
+        if (ids.length === 0) return;
+        const idSet = new Set(ids);
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: doc.nodes.map((n) =>
+            idSet.has(n.id)
+              ? {
+                  ...n,
+                  accent: styleClipboard.accent,
+                  borderStyle: styleClipboard.borderStyle,
+                  status: styleClipboard.status,
+                  ...(n.type === 'text' && styleClipboard.fontSize ? { fontSize: styleClipboard.fontSize } : {}),
+                }
+              : n
+          ),
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({ projects: nextProjects, doc: nextDoc });
+        get().notify(`已将样式应用到 ${ids.length} 个节点`);
+      },
+
+      toggleLockSelectedNodes: () => {
+        const { doc, selectedNodeIds, selectedType, selectedId, projects, activeProjectId, navPath } = get();
+        const ids =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : selectedType === 'node' && selectedId
+              ? [selectedId]
+              : [];
+        if (ids.length === 0) return;
+        const idSet = new Set(ids);
+        const picked = doc.nodes.filter((n) => idSet.has(n.id));
+        const shouldLock = picked.some((n) => !n.locked);
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: doc.nodes.map((n) => (idSet.has(n.id) ? { ...n, locked: shouldLock } : n)),
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({ projects: nextProjects, doc: nextDoc });
+        get().notify(shouldLock ? `已锁定 ${ids.length} 个节点（防误拖/误删）` : `已解锁 ${ids.length} 个节点`);
+      },
+
+      nudgeSelectedNodes: (dx, dy) => {
+        const { doc, selectedNodeIds, selectedType, selectedId } = get();
+        const ids =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : selectedType === 'node' && selectedId
+              ? [selectedId]
+              : [];
+        if (ids.length === 0) return;
+        const moves: Record<string, { x: number; y: number }> = {};
+        let movedCount = 0;
+        ids.forEach((id) => {
+          const n = doc.nodes.find((x) => x.id === id);
+          if (!n || n.locked) return;
+          moves[id] = { x: (n.x ?? 0) + dx, y: (n.y ?? 0) + dy };
+          movedCount += 1;
+        });
+        if (movedCount > 0) get().moveNodesBatch(moves);
+      },
+
+      spawnConnectedNode: (dir) => {
+        const { doc, sceneIdx, selectedType, selectedId, selectedNodeIds, projects, activeProjectId, navPath } = get();
+        const srcId = selectedNodeIds[selectedNodeIds.length - 1] ?? (selectedType === 'node' ? selectedId : null);
+        const src = srcId ? doc.nodes.find((n) => n.id === srcId) : undefined;
+        if (!src) {
+          get().notify('请先选中一个节点再按 Ctrl+方向键 连续生图');
+          return;
+        }
+        const def = getDefaultNodeSize(src);
+        const sw = src.w ?? def.w;
+        const sh = src.h ?? def.h;
+        const sx = src.x ?? 500;
+        const sy = src.y ?? 200;
+        const nw = 272;
+        const nh = 64;
+        const gap = 88;
+
+        let nx = sx;
+        let ny = sy;
+        let fromPort: PortSide = 'bottom';
+        let toPort: PortSide = 'top';
+        if (dir === 'right') { nx = sx + sw + gap; ny = sy + (sh - nh) / 2; fromPort = 'right'; toPort = 'left'; }
+        else if (dir === 'left') { nx = sx - nw - gap; ny = sy + (sh - nh) / 2; fromPort = 'left'; toPort = 'right'; }
+        else if (dir === 'down') { nx = sx + (sw - nw) / 2; ny = sy + sh + gap; fromPort = 'bottom'; toPort = 'top'; }
+        else { nx = sx + (sw - nw) / 2; ny = sy - nh - gap; fromPort = 'top'; toPort = 'bottom'; }
+
+        // Excalidraw-inspired obstacle avoidance: shift along perpendicular axis until free slot found
+        const collides = (tx: number, ty: number) =>
+          doc.nodes.some((o) => {
+            if (o.type === 'group') return false;
+            const od = getDefaultNodeSize(o);
+            const ox = o.x ?? 0, oy = o.y ?? 0, ow = o.w ?? od.w, oh = o.h ?? od.h;
+            return tx < ox + ow + 16 && tx + nw + 16 > ox && ty < oy + oh + 16 && ty + nh + 16 > oy;
+          });
+
+        let step = 0;
+        while (collides(nx, ny) && step < 12) {
+          step += 1;
+          const sign = step % 2 === 1 ? 1 : -1;
+          const mag = Math.ceil(step / 2);
+          if (dir === 'left' || dir === 'right') ny += sign * mag * (nh + 28);
+          else nx += sign * mag * (nw + 32);
+        }
+
+        const newId = nextId('node');
+        const newNode: FlowNode = {
+          id: newId,
+          type: 'card',
+          title: '新步骤 Node',
+          subtitle: '双击直接改字',
+          icon: 'server',
+          accent: src.accent ?? 'neutral',
+          borderStyle: src.borderStyle ?? 'solid',
+          status: 'none',
+          x: Math.round(nx / 8) * 8,
+          y: Math.round(ny / 8) * 8,
+          w: nw,
+          h: nh,
+        };
+        const newEdge: FlowEdge = {
+          id: nextId('edge'),
+          from: src.id,
+          to: newId,
+          fromPort,
+          toPort,
+          curve: 'orthogonal',
+          strokeStyle: 'solid',
+          markerStart: 'dot',
+          markerEnd: 'dot',
+          color: 'neutral',
+          strokeWidth: 1.35,
+          pulse: true,
+        };
+        const scenes = doc.scenes.map((sc, i) => ({
+          ...sc,
+          states: { ...sc.states, [newId]: i === sceneIdx ? ('focus' as const) : ('context' as const) },
+        }));
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: [...doc.nodes, newNode],
+          edges: [...doc.edges, newEdge],
+          scenes,
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({
+          projects: nextProjects,
+          doc: nextDoc,
+          selectedType: 'node',
+          selectedId: newId,
+          selectedNodeIds: [newId],
+          inspectorTab: 'element',
+        });
+        get().notify('已连续生成关联节点');
+      },
+
+      navigateConnectedNode: (dir) => {
+        const { doc, selectedType, selectedId, selectedNodeIds } = get();
+        const curId = selectedNodeIds[selectedNodeIds.length - 1] ?? (selectedType === 'node' ? selectedId : null);
+        const cur = curId ? doc.nodes.find((n) => n.id === curId) : undefined;
+        if (!cur) return;
+        const cdef = getDefaultNodeSize(cur);
+        const cx = (cur.x ?? 0) + (cur.w ?? cdef.w) / 2;
+        const cy = (cur.y ?? 0) + (cur.h ?? cdef.h) / 2;
+
+        const neighborIds = new Set<string>();
+        doc.edges.forEach((e) => {
+          if (e.from === cur.id) neighborIds.add(e.to);
+          if (e.to === cur.id) neighborIds.add(e.from);
+        });
+        const candidates = doc.nodes.filter((n) => neighborIds.has(n.id));
+        let best: FlowNode | null = null;
+        let bestDist = Infinity;
+        for (const n of candidates) {
+          const d = getDefaultNodeSize(n);
+          const nx = (n.x ?? 0) + (n.w ?? d.w) / 2;
+          const ny = (n.y ?? 0) + (n.h ?? d.h) / 2;
+          const dx = nx - cx;
+          const dy = ny - cy;
+          const matchesDir =
+            (dir === 'right' && dx > 12) ||
+            (dir === 'left' && dx < -12) ||
+            (dir === 'down' && dy > 12) ||
+            (dir === 'up' && dy < -12);
+          if (!matchesDir) continue;
+          const dist = Math.hypot(dx, dy);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = n;
+          }
+        }
+        if (best) {
+          get().select('node', best.id);
+          get().notify(`已跳转至：${best.title}`);
+        }
+      },
+
+      fitViewportToNodes: (onlySelected = false) => {
+        const { doc, selectedNodeIds, mode, zenMode } = get();
+        const pool =
+          onlySelected && selectedNodeIds.length > 0
+            ? doc.nodes.filter((n) => selectedNodeIds.includes(n.id))
+            : doc.nodes;
+        if (pool.length === 0) return;
+
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        pool.forEach((n) => {
+          const d = getDefaultNodeSize(n);
+          const x = n.x ?? 0, y = n.y ?? 0;
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x + (n.w ?? d.w));
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y + (n.h ?? d.h));
+        });
+        if (!Number.isFinite(minX)) return;
+
+        // Excalidraw Island chrome padding awareness
+        const padLeft = mode === 'edit' && !zenMode ? 120 : 40;
+        const padRight = mode === 'edit' && !zenMode ? 40 : 40;
+        const bw = Math.max(220, maxX - minX + padLeft + padRight);
+        const bh = Math.max(160, maxY - minY + 140);
+        const nextZoom = Math.min(1.6, Math.max(0.3, Number(Math.min(STAGE_W / bw, STAGE_H / bh).toFixed(2))));
+        const cx = (minX + maxX) / 2 - (padLeft - padRight) / 4;
+        const cy = (minY + maxY) / 2;
+        const nextPanX = (STAGE_W / 2 - cx) * nextZoom;
+        const nextPanY = (STAGE_H / 2 - cy) * nextZoom;
+        set({ panX: nextPanX, panY: nextPanY, zoom: nextZoom });
+        get().notify(onlySelected ? '已居中聚焦选中节点' : '已缩放适配全图');
+      },
+
+      addNodeAndConnect: (fromId, fromPort, targetX, targetY) => {
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
+        const src = doc.nodes.find((n) => n.id === fromId);
+        if (!src) return;
+        const nw = 264;
+        const nh = 64;
+        const newId = nextId('node');
+        const opposite: Record<PortSide, PortSide> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+        const newNode: FlowNode = {
+          id: newId,
+          type: 'card',
+          title: '新节点 Node',
+          subtitle: '双击直接改字',
+          icon: 'server',
+          accent: src.accent ?? 'neutral',
+          borderStyle: 'solid',
+          status: 'none',
+          x: Math.round((targetX - nw / 2) / 8) * 8,
+          y: Math.round((targetY - nh / 2) / 8) * 8,
+          w: nw,
+          h: nh,
+        };
+        const newEdge: FlowEdge = {
+          id: nextId('edge'),
+          from: fromId,
+          to: newId,
+          fromPort,
+          toPort: opposite[fromPort],
+          curve: 'orthogonal',
+          strokeStyle: 'solid',
+          markerStart: 'dot',
+          markerEnd: 'dot',
+          color: 'neutral',
+          strokeWidth: 1.35,
+          pulse: true,
+        };
+        const scenes = doc.scenes.map((sc, i) => ({
+          ...sc,
+          states: { ...sc.states, [newId]: i === sceneIdx ? ('focus' as const) : ('context' as const) },
+        }));
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: [...doc.nodes, newNode],
+          edges: [...doc.edges, newEdge],
+          scenes,
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({
+          projects: nextProjects,
+          doc: nextDoc,
+          selectedType: 'node',
+          selectedId: newId,
+          selectedNodeIds: [newId],
+          inspectorTab: 'element',
+        });
+        get().notify('已在落点新建并连接节点');
+      },
+
+      reconnectEdge: (edgeId, end, targetNodeId, targetPort) => {
+        const { doc, projects, activeProjectId, navPath } = get();
+        const edge = doc.edges.find((e) => e.id === edgeId);
+        if (!edge) return;
+        if ((end === 'from' && edge.to === targetNodeId) || (end === 'to' && edge.from === targetNodeId)) return;
+        const nextEdges = doc.edges.map((e) =>
+          e.id === edgeId
+            ? end === 'from'
+              ? { ...e, from: targetNodeId, fromPort: targetPort, fromOffset: 0.5 }
+              : { ...e, to: targetNodeId, toPort: targetPort, toOffset: 0.5 }
+            : e
+        );
+        const nextDoc = { ...doc, edges: nextEdges };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({ projects: nextProjects, doc: nextDoc });
+        get().notify('已重新连接端点');
+      },
+
+      cloneNodesAtOffsets: (ids, dx, dy) => {
+        const { doc, sceneIdx, projects, activeProjectId, navPath } = get();
+        const idSet = new Set(ids);
+        const picked = doc.nodes.filter((n) => idSet.has(n.id));
+        if (picked.length === 0) return [];
+        const idMap = new Map<string, string>();
+        const clonedNodes: FlowNode[] = picked.map((n) => {
+          const nid = nextId('node');
+          idMap.set(n.id, nid);
+          const copy = JSON.parse(JSON.stringify(n)) as FlowNode;
+          return { ...copy, id: nid, locked: false, x: Math.round(((copy.x ?? 0) + dx) / 8) * 8, y: Math.round(((copy.y ?? 0) + dy) / 8) * 8 };
+        });
+        const clonedEdges: FlowEdge[] = doc.edges
+          .filter((e) => idSet.has(e.from) && idSet.has(e.to))
+          .map((e) => {
+            const copy = JSON.parse(JSON.stringify(e)) as FlowEdge;
+            return { ...copy, id: nextId('edge'), from: idMap.get(e.from)!, to: idMap.get(e.to)! };
+          });
+        const newIds = clonedNodes.map((n) => n.id);
+        const scenes = doc.scenes.map((sc, i) => {
+          const st = { ...sc.states };
+          newIds.forEach((id) => { st[id] = i === sceneIdx ? 'focus' : 'context'; });
+          return { ...sc, states: st };
+        });
+        const nextDoc: FlowPicDocument = {
+          ...doc,
+          nodes: [...doc.nodes, ...clonedNodes],
+          edges: [...doc.edges, ...clonedEdges],
+          scenes,
+        };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
+        set({
+          projects: nextProjects,
+          doc: nextDoc,
+          selectedType: 'node',
+          selectedId: newIds[0] ?? null,
+          selectedNodeIds: newIds,
+        });
+        get().notify(`已快速克隆 ${newIds.length} 个节点`);
+        return newIds;
+      },
 
       copySelectedNodes: () => {
         const { doc, selectedNodeIds, selectedType, selectedId } = get();
@@ -1289,6 +1692,11 @@ export const useFlowStore = create<FlowState>()(
 
       deleteNode: (id) => {
         const { doc, projects, activeProjectId, navPath } = get();
+        const target = doc.nodes.find((n) => n.id === id);
+        if (target?.locked) {
+          get().notify('节点已锁定，请先按 Ctrl+Shift+L 解锁');
+          return;
+        }
         const next = {
           ...doc,
           nodes: doc.nodes.filter((n) => n.id !== id),
@@ -1302,7 +1710,14 @@ export const useFlowStore = create<FlowState>()(
       deleteSelectedNodes: () => {
         const { doc, selectedNodeIds, projects, activeProjectId, navPath } = get();
         if (selectedNodeIds.length === 0) return;
-        const drop = new Set(selectedNodeIds);
+        const lockedIds = new Set(doc.nodes.filter((n) => n.locked).map((n) => n.id));
+        const unlocked = selectedNodeIds.filter((id) => !lockedIds.has(id));
+        if (unlocked.length === 0) {
+          get().notify('选中节点已锁定，请先按 Ctrl+Shift+L 解锁');
+          return;
+        }
+        const drop = new Set(unlocked);
+        const skipped = selectedNodeIds.length - unlocked.length;
         const next = {
           ...doc,
           nodes: doc.nodes.filter((n) => !drop.has(n.id)),
@@ -1310,7 +1725,7 @@ export const useFlowStore = create<FlowState>()(
         };
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
         set({ projects: nextProjects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
-        get().notify(`已删除 ${drop.size} 个节点`);
+        get().notify(skipped > 0 ? `已删除 ${drop.size} 个节点（跳过 ${skipped} 个锁定节点）` : `已删除 ${drop.size} 个节点`);
       },
 
       setBatchSceneState: (vis) => {

@@ -25,7 +25,7 @@ const (
 	defaultPort = 17389
 	healthPath  = "/__flowpic_health"
 	ssePath     = "/__flowpic_sse"
-	healthToken = "flowpic-studio-v1.1.0"
+	healthToken = "flowpic-studio-v1.2.0"
 )
 
 const heartbeatScript = `<script>(function(){try{var es=new EventSource('/__flowpic_sse');window.addEventListener('beforeunload',function(){try{es.close();}catch(e){}});}catch(e){}})();</script>`

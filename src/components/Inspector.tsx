@@ -59,6 +59,7 @@ export const Inspector: React.FC = () => {
     doc,
     sceneIdx,
     mode,
+    zenMode,
     spotlightBrush,
     selectedType,
     selectedId,
@@ -88,7 +89,7 @@ export const Inspector: React.FC = () => {
   } = useFlowStore();
   const imgInputRef = useRef<HTMLInputElement | null>(null);
 
-  if (mode !== 'edit') return null;
+  if (mode !== 'edit' || zenMode) return null;
   const scenesEnabled = doc.enableScenes !== false;
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
   const selectedNode = selectedType === 'node' ? doc.nodes.find((n) => n.id === selectedId) : undefined;

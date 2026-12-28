@@ -37,12 +37,21 @@ export default function App() {
     selectedNodeIds,
     connectMode,
     spotlightBrush,
+    zenMode,
     toast,
     nextScene,
     prevScene,
     togglePlay,
     setActiveTool,
     resetViewport,
+    fitViewportToNodes,
+    toggleZenMode,
+    copyNodeStyle,
+    pasteNodeStyle,
+    toggleLockSelectedNodes,
+    nudgeSelectedNodes,
+    spawnConnectedNode,
+    navigateConnectedNode,
     toggleConnectMode,
     toggleSpotlightBrush,
     addNode,
@@ -66,6 +75,8 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [spacePanActive, setSpacePanActive] = useState(false);
+  const [isNudging, setIsNudging] = useState(false);
+  const nudgeTimerRef = useRef<number | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -117,8 +128,42 @@ export default function App() {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+        e.preventDefault();
+        resetViewport();
+        notify('已重置画布缩放 (100%)');
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'z' && mode === 'edit') {
+        e.preventDefault();
+        toggleZenMode();
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && mode === 'edit') {
         const k = e.key.toLowerCase();
+        if (e.altKey && k === 'c') {
+          e.preventDefault();
+          copyNodeStyle();
+          return;
+        }
+        if (e.altKey && k === 'v') {
+          e.preventDefault();
+          pasteNodeStyle();
+          return;
+        }
+        if (e.shiftKey && k === 'l') {
+          e.preventDefault();
+          toggleLockSelectedNodes();
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const dir = e.key === 'ArrowRight' ? 'right' : e.key === 'ArrowLeft' ? 'left' : e.key === 'ArrowUp' ? 'up' : 'down';
+          spawnConnectedNode(dir);
+          return;
+        }
         if (k === 'c') {
           const hasTextSelection = Boolean(window.getSelection()?.toString());
           if (!hasTextSelection) {
@@ -139,17 +184,39 @@ export default function App() {
         }
       }
 
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === '!' || e.code === 'Digit1') {
+          e.preventDefault();
+          fitViewportToNodes(false);
+          return;
+        }
+        if (e.key === '@' || e.code === 'Digit2') {
+          e.preventDefault();
+          fitViewportToNodes(true);
+          return;
+        }
+      }
+
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
         return;
       }
 
-      // Alt+Left exits nested sub-canvas
-      if (e.altKey && e.key === 'ArrowLeft' && navPath.length > 0) {
-        e.preventDefault();
-        exitSubCanvas();
-        return;
+      // Alt+Arrow: topological graph walk if a node is selected, otherwise Alt+Left exits nested sub-canvas
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const hasNodeSelected = selectedNodeIds.length > 0 || (selectedType === 'node' && Boolean(selectedId));
+        if (mode === 'edit' && hasNodeSelected) {
+          e.preventDefault();
+          const dir = e.key === 'ArrowRight' ? 'right' : e.key === 'ArrowLeft' ? 'left' : e.key === 'ArrowUp' ? 'up' : 'down';
+          navigateConnectedNode(dir);
+          return;
+        }
+        if (e.key === 'ArrowLeft' && navPath.length > 0) {
+          e.preventDefault();
+          exitSubCanvas();
+          return;
+        }
       }
 
       if (e.key === ' ') {
@@ -200,11 +267,26 @@ export default function App() {
         return;
       }
 
+      const isArrowKey = e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown';
+      const hasNodeSelected = selectedNodeIds.length > 0 || (selectedType === 'node' && Boolean(selectedId));
+      if (isArrowKey && mode === 'edit' && hasNodeSelected && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const step = e.shiftKey ? 8 : 1;
+        const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+        const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+        nudgeSelectedNodes(dx, dy);
+        setIsNudging(true);
+        if (nudgeTimerRef.current) window.clearTimeout(nudgeTimerRef.current);
+        nudgeTimerRef.current = window.setTimeout(() => setIsNudging(false), 240);
+        return;
+      }
+
       const scenesEnabled = doc.enableScenes !== false;
       if (e.key === 'ArrowRight' && scenesEnabled) nextScene();
       else if (e.key === 'ArrowLeft' && scenesEnabled) prevScene();
       else if (e.key === 'Escape') {
-        if (spotlightBrush) toggleSpotlightBrush();
+        if (zenMode) toggleZenMode();
+        else if (spotlightBrush) toggleSpotlightBrush();
         else if (connectMode) toggleConnectMode();
         else if (aiOpen || projectsOpen || shortcutsOpen || paletteOpen) {
           setAiOpen(false);
@@ -241,6 +323,7 @@ export default function App() {
     selectedNodeIds,
     connectMode,
     spotlightBrush,
+    zenMode,
     aiOpen,
     projectsOpen,
     shortcutsOpen,
@@ -250,6 +333,14 @@ export default function App() {
     togglePlay,
     setActiveTool,
     resetViewport,
+    fitViewportToNodes,
+    toggleZenMode,
+    copyNodeStyle,
+    pasteNodeStyle,
+    toggleLockSelectedNodes,
+    nudgeSelectedNodes,
+    spawnConnectedNode,
+    navigateConnectedNode,
     toggleConnectMode,
     toggleSpotlightBrush,
     addNode,
@@ -290,7 +381,7 @@ export default function App() {
 
       <main className="relative flex-1 flex overflow-hidden">
         <EditToolbar />
-        <Stage stageRef={stageRef} spacePanActive={spacePanActive} />
+        <Stage stageRef={stageRef} spacePanActive={spacePanActive} isNudging={isNudging} />
         <SceneDock />
         <Inspector />
       </main>

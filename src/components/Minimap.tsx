@@ -7,7 +7,7 @@ const MINI_W = 168;
 const MINI_H = 104;
 
 export const Minimap: React.FC = () => {
-  const { doc, sceneIdx, mode, panX, panY, zoom, setViewport } = useFlowStore();
+  const { doc, sceneIdx, mode, zenMode, panX, panY, zoom, setViewport } = useFlowStore();
   const [open, setOpen] = useState(true);
   const draggingRef = useRef(false);
 
@@ -37,7 +37,7 @@ export const Minimap: React.FC = () => {
     return { nodes: eff, bounds: { minX, minY, w, h }, scale: s };
   }, [doc.nodes, scene]);
 
-  if (mode !== 'edit') return null;
+  if (mode !== 'edit' || zenMode) return null;
 
   if (!open) {
     return (

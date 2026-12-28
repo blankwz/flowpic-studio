@@ -128,6 +128,7 @@ export interface FlowNode {
   imageUrl?: string;
   imageFit?: 'cover' | 'contain';
   fontSize?: number;
+  locked?: boolean;
   subDoc?: FlowPicDocument;
 }
 
@@ -164,6 +165,7 @@ export const FlowNodeSchema: z.ZodType<FlowNode, z.ZodTypeDef, unknown> = z.lazy
     imageUrl: z.string().optional(),
     imageFit: z.enum(['cover', 'contain']).optional(),
     fontSize: z.number().min(10).max(72).optional(),
+    locked: z.boolean().optional(),
     subDoc: FlowPicDocumentSchema.optional(),
   })
 );
@@ -195,6 +197,7 @@ export interface EffectiveNode extends Required<Pick<FlowNode, 'id' | 'type' | '
   imageUrl?: string;
   imageFit?: 'cover' | 'contain';
   fontSize?: number;
+  locked?: boolean;
   subDoc?: FlowPicDocument;
   variant: NodeVariant;
   vis: NodeVisibility;

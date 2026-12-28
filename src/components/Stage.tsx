@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Hand, Image as ImageIcon, Maximize2, Minus, MousePointer2, Plus } from 'lucide-react';
+import { ArrowUpRight, Hand, Image as ImageIcon, Lock, Maximize2, Minimize2, Minus, MousePointer2, Plus } from 'lucide-react';
 import { STAGE_H, STAGE_W, resolveEffectiveNode, resolveSceneCamera } from '../engine/layout';
 import { buildEdgePath, getPortCoord, type Point } from '../engine/router';
 import { useFlowStore } from '../store/useFlowStore';
@@ -57,12 +57,22 @@ function getFrameInlineStyle(accent: NodeAccent, borderStyle: BorderStyle, isFoc
 interface StageProps {
   stageRef: React.RefObject<HTMLDivElement | null>;
   spacePanActive: boolean;
+  isNudging?: boolean;
 }
 
 interface WireDraft {
   fromId: string;
   fromPort: PortSide;
   startPt: Point;
+  curPt: Point;
+  hoverTargetId: string | null;
+}
+
+interface ReconnectDraft {
+  edgeId: string;
+  end: 'from' | 'to';
+  anchorPt: Point;
+  anchorPort: PortSide;
   curPt: Point;
   hoverTargetId: string | null;
 }
@@ -89,13 +99,14 @@ interface MarqueeBox {
   y2: number;
 }
 
-export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
+export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudging = false }) => {
   const {
     doc,
     sceneIdx,
     mode,
     activeTool,
     spotlightBrush,
+    zenMode,
     inspectorTab,
     panX,
     panY,
@@ -109,6 +120,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     resetViewport,
     setActiveTool,
     toggleSpotlightBrush,
+    toggleZenMode,
     cycleNodeSpotlight,
     enterSubCanvas,
     select,
@@ -118,12 +130,17 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     moveOrResizeNode,
     moveNodesBatch,
     addEdge,
+    addNodeAndConnect,
+    reconnectEdge,
+    cloneNodesAtOffsets,
     handleConnectClick,
+    notify,
   } = useFlowStore();
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const justFinishedDragRef = useRef(false);
+  const suppressNextContextMenuRef = useRef(false);
   const [baseScale, setBaseScale] = useState(1);
   const [isPanning, setIsPanning] = useState(false);
   const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
@@ -131,6 +148,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
   const [inlineTitle, setInlineTitle] = useState('');
   const [inlineSub, setInlineSub] = useState('');
   const [wireDraft, setWireDraft] = useState<WireDraft | null>(null);
+  const [reconnectDraft, setReconnectDraft] = useState<ReconnectDraft | null>(null);
   const [guides, setGuides] = useState<SnapGuides>({ x: null, y: null, spacings: [] });
   const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
@@ -283,6 +301,46 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
       return;
     }
 
+    // Right-click drag panning (tldraw / Excalidraw style): static right-click still opens context menu
+    if (e.button === 2) {
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origPanX = panX;
+      const origPanY = panY;
+      let dragged = false;
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!dragged && Math.hypot(dx, dy) < 5) return;
+        if (!dragged) {
+          dragged = true;
+          suppressNextContextMenuRef.current = true;
+          setIsPanning(true);
+          document.body.style.cursor = 'grabbing';
+        }
+        setViewport(origPanX + dx, origPanY + dy, zoom);
+      };
+
+      const onUp = () => {
+        if (dragged) {
+          setIsPanning(false);
+          document.body.style.cursor = '';
+          justFinishedDragRef.current = true;
+          setTimeout(() => { justFinishedDragRef.current = false; }, 60);
+          setTimeout(() => { suppressNextContextMenuRef.current = false; }, 120);
+        }
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      return;
+    }
+
     // Marquee selection on empty canvas in Edit + Select mode
     if (mode !== 'edit' || e.button !== 0 || connectMode || spotlightBrush) return;
     const startPt = clientToStage(e.clientX, e.clientY);
@@ -320,6 +378,36 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     window.addEventListener('pointercancel', onUp);
   };
 
+  const findMagneticTarget = (pt: Point, excludeId: string): EffectiveNode | null => {
+    const margin = 20 / Math.max(0.25, zoom);
+    const exact = effectiveNodes.filter(
+      (n) => n.id !== excludeId && n.vis !== 'hidden' && pt.x >= n.x && pt.x <= n.x + n.w && pt.y >= n.y && pt.y <= n.y + n.h
+    );
+    if (exact.length > 0) return exact.find((c) => c.type !== 'group') ?? exact[0];
+    const magnetic = effectiveNodes.filter(
+      (n) =>
+        n.id !== excludeId &&
+        n.vis !== 'hidden' &&
+        n.type !== 'group' &&
+        pt.x >= n.x - margin &&
+        pt.x <= n.x + n.w + margin &&
+        pt.y >= n.y - margin &&
+        pt.y <= n.y + n.h + margin
+    );
+    return magnetic[0] ?? null;
+  };
+
+  const pickNearestPort = (target: EffectiveNode, pt: Point): PortSide => {
+    const dists: [PortSide, number][] = [
+      ['top', Math.abs(pt.y - target.y)],
+      ['bottom', Math.abs(pt.y - (target.y + target.h))],
+      ['left', Math.abs(pt.x - target.x)],
+      ['right', Math.abs(pt.x - (target.x + target.w))],
+    ];
+    dists.sort((a, b) => a[1] - b[1]);
+    return dists[0][0];
+  };
+
   const startPortWire = (e: React.PointerEvent, node: EffectiveNode, port: PortSide) => {
     if (mode !== 'edit' || isHandMode || spotlightBrush || e.button !== 0) return;
     e.stopPropagation();
@@ -329,36 +417,61 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     const startPt = getPortCoord(node, port, 0.5);
     setWireDraft({ fromId: node.id, fromPort: port, startPt, curPt: startPt, hoverTargetId: null });
 
-    const findTargetNode = (pt: Point): EffectiveNode | null => {
-      const candidates = effectiveNodes.filter(
-        (n) => n.id !== node.id && n.vis !== 'hidden' && pt.x >= n.x && pt.x <= n.x + n.w && pt.y >= n.y && pt.y <= n.y + n.h
-      );
-      if (candidates.length === 0) return null;
-      return candidates.find((c) => c.type !== 'group') ?? candidates[0];
-    };
-
-    const pickNearestPort = (target: EffectiveNode, pt: Point): PortSide => {
-      const dists: [PortSide, number][] = [
-        ['top', Math.abs(pt.y - target.y)],
-        ['bottom', Math.abs(pt.y - (target.y + target.h))],
-        ['left', Math.abs(pt.x - target.x)],
-        ['right', Math.abs(pt.x - (target.x + target.w))],
-      ];
-      dists.sort((a, b) => a[1] - b[1]);
-      return dists[0][0];
-    };
-
     const onMove = (ev: PointerEvent) => {
       const curPt = clientToStage(ev.clientX, ev.clientY);
-      const target = findTargetNode(curPt);
+      const target = findMagneticTarget(curPt, node.id);
       setWireDraft({ fromId: node.id, fromPort: port, startPt, curPt, hoverTargetId: target?.id ?? null });
     };
 
     const onUp = (ev: PointerEvent) => {
       const curPt = clientToStage(ev.clientX, ev.clientY);
-      const target = findTargetNode(curPt);
-      if (target) addEdge(node.id, target.id, port, pickNearestPort(target, curPt));
+      const target = findMagneticTarget(curPt, node.id);
+      if (target) {
+        addEdge(node.id, target.id, port, pickNearestPort(target, curPt));
+      } else if (Math.hypot(curPt.x - startPt.x, curPt.y - startPt.y) > 40) {
+        // React Flow style: drop edge on empty canvas to spawn and connect a new node
+        addNodeAndConnect(node.id, port, curPt.x, curPt.y);
+      }
       setWireDraft(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startEdgeReconnect = (
+    e: React.PointerEvent,
+    edge: FlowEdge,
+    end: 'from' | 'to',
+    anchorPt: Point,
+    anchorPort: PortSide
+  ) => {
+    if (mode !== 'edit' || isHandMode || spotlightBrush || e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setContextMenu(null);
+
+    const excludeId = end === 'from' ? edge.to : edge.from;
+    const initPt = clientToStage(e.clientX, e.clientY);
+    setReconnectDraft({ edgeId: edge.id, end, anchorPt, anchorPort, curPt: initPt, hoverTargetId: null });
+
+    const onMove = (ev: PointerEvent) => {
+      const curPt = clientToStage(ev.clientX, ev.clientY);
+      const target = findMagneticTarget(curPt, excludeId);
+      setReconnectDraft({ edgeId: edge.id, end, anchorPt, anchorPort, curPt, hoverTargetId: target?.id ?? null });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      const curPt = clientToStage(ev.clientX, ev.clientY);
+      const target = findMagneticTarget(curPt, excludeId);
+      if (target) {
+        reconnectEdge(edge.id, end, target.id, pickNearestPort(target, curPt));
+      }
+      setReconnectDraft(null);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -393,7 +506,16 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     const isPartOfBatch = !isResize && selectedNodeIds.length > 1 && selectedNodeIds.includes(node.id);
     if (!isPartOfBatch) select('node', node.id);
 
-    const activeIds = isPartOfBatch ? selectedNodeIds : [node.id];
+    const isAltClone = e.altKey && !isResize;
+    let activeIds = isPartOfBatch ? selectedNodeIds : [node.id];
+    if (!isAltClone) {
+      activeIds = activeIds.filter((id) => !effMap.get(id)?.locked);
+      if (activeIds.length === 0) {
+        if (isResize || node.locked) notify('节点已锁定（Ctrl+Shift+L 解锁）');
+        return;
+      }
+    }
+
     const startX = e.clientX;
     const startY = e.clientY;
     const origRects = new Map<string, { x: number; y: number; w: number; h: number }>();
@@ -404,8 +526,9 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
 
     let moved = false;
     let pausedHistory = false;
-    const activeSet = new Set(activeIds);
-    const others = effectiveNodes.filter((n) => !activeSet.has(n.id) && n.vis !== 'hidden' && n.type !== 'group');
+    let activeSet = new Set(activeIds);
+    let others = effectiveNodes.filter((n) => !activeSet.has(n.id) && n.vis !== 'hidden' && n.type !== 'group');
+    let primaryNodeId = activeIds[0];
 
     const onMove = (ev: PointerEvent) => {
       const rawDx = ev.clientX - startX;
@@ -414,21 +537,39 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
       const isFirstMove = !moved;
       if (isFirstMove) {
         moved = true;
+        if (isAltClone) {
+          const clonedIds = cloneNodesAtOffsets(activeIds, 0, 0);
+          if (clonedIds.length === activeIds.length) {
+            const nextRects = new Map<string, { x: number; y: number; w: number; h: number }>();
+            clonedIds.forEach((cid, i) => {
+              const prev = origRects.get(activeIds[i]);
+              if (prev) nextRects.set(cid, prev);
+            });
+            origRects.clear();
+            nextRects.forEach((v, k) => origRects.set(k, v));
+            activeIds = clonedIds;
+            primaryNodeId = clonedIds[0];
+            activeSet = new Set(clonedIds);
+            others = effectiveNodes.filter((n) => n.vis !== 'hidden' && n.type !== 'group');
+          }
+        }
         setDraggingIds(new Set(activeIds));
       }
       const dx = rawDx / effectiveScale;
       const dy = rawDy / effectiveScale;
+      const bypassSnap = ev.ctrlKey || ev.metaKey;
+      const snapThreshold = 8 / Math.max(0.25, zoom);
 
       if (isResize) {
-        const orig = origRects.get(node.id);
+        const orig = origRects.get(primaryNodeId);
         if (!orig) return;
-        moveOrResizeNode(node.id, {
-          w: Math.max(80, Math.round((orig.w + dx) / 8) * 8),
-          h: Math.max(32, Math.round((orig.h + dy) / 8) * 8),
+        moveOrResizeNode(primaryNodeId, {
+          w: Math.max(80, bypassSnap ? Math.round(orig.w + dx) : Math.round((orig.w + dx) / 8) * 8),
+          h: Math.max(32, bypassSnap ? Math.round(orig.h + dy) : Math.round((orig.h + dy) / 8) * 8),
         });
       } else if (activeIds.length > 1) {
-        const snapDx = Math.round(dx / 8) * 8;
-        const snapDy = Math.round(dy / 8) * 8;
+        const snapDx = bypassSnap ? Math.round(dx) : Math.round(dx / 8) * 8;
+        const snapDy = bypassSnap ? Math.round(dy) : Math.round(dy / 8) * 8;
         const moves: Record<string, { x: number; y: number }> = {};
         activeIds.forEach((id) => {
           const orig = origRects.get(id);
@@ -436,24 +577,26 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
         });
         moveNodesBatch(moves);
       } else {
-        const orig = origRects.get(node.id);
+        const orig = origRects.get(primaryNodeId);
         if (!orig) return;
-        let nx = Math.round((orig.x + dx) / 8) * 8;
-        let ny = Math.round((orig.y + dy) / 8) * 8;
+        let nx = bypassSnap ? Math.round(orig.x + dx) : Math.round((orig.x + dx) / 8) * 8;
+        let ny = bypassSnap ? Math.round(orig.y + dy) : Math.round((orig.y + dy) / 8) * 8;
         let snapX: number | null = null;
         let snapY: number | null = null;
         const myCx = nx + orig.w / 2;
         const myCy = ny + orig.h / 2;
 
-        for (const o of others) {
-          const oCx = o.x + o.w / 2;
-          const oCy = o.y + o.h / 2;
-          if (Math.abs(myCx - oCx) <= 7) { nx = Math.round(oCx - orig.w / 2); snapX = oCx; }
-          else if (Math.abs(nx - o.x) <= 7) { nx = o.x; snapX = o.x; }
-          else if (Math.abs(nx + orig.w - (o.x + o.w)) <= 7) { nx = o.x + o.w - orig.w; snapX = o.x + o.w; }
-          if (Math.abs(myCy - oCy) <= 7) { ny = Math.round(oCy - orig.h / 2); snapY = oCy; }
-          else if (Math.abs(ny - o.y) <= 7) { ny = o.y; snapY = o.y; }
-          else if (Math.abs(ny + orig.h - (o.y + o.h)) <= 7) { ny = o.y + o.h - orig.h; snapY = o.y + o.h; }
+        if (!bypassSnap) {
+          for (const o of others) {
+            const oCx = o.x + o.w / 2;
+            const oCy = o.y + o.h / 2;
+            if (Math.abs(myCx - oCx) <= snapThreshold) { nx = Math.round(oCx - orig.w / 2); snapX = oCx; }
+            else if (Math.abs(nx - o.x) <= snapThreshold) { nx = o.x; snapX = o.x; }
+            else if (Math.abs(nx + orig.w - (o.x + o.w)) <= snapThreshold) { nx = o.x + o.w - orig.w; snapX = o.x + o.w; }
+            if (Math.abs(myCy - oCy) <= snapThreshold) { ny = Math.round(oCy - orig.h / 2); snapY = oCy; }
+            else if (Math.abs(ny - o.y) <= snapThreshold) { ny = o.y; snapY = o.y; }
+            else if (Math.abs(ny + orig.h - (o.y + o.h)) <= snapThreshold) { ny = o.y + o.h - orig.h; snapY = o.y + o.h; }
+          }
         }
 
         // Compute nearest horizontal & vertical spacing rulers (Figma-style px indicators)
@@ -488,7 +631,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
         if (bestV) spacings.push(bestV);
 
         setGuides({ x: snapX, y: snapY, spacings });
-        moveOrResizeNode(node.id, { x: nx, y: ny });
+        moveOrResizeNode(primaryNodeId, { x: nx, y: ny });
       }
 
       // Pause zundo after recording the initial pre-drag snapshot so the whole drag collapses to 1 undo step
@@ -583,6 +726,10 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
       }}
       onContextMenu={(e) => {
         e.preventDefault();
+        if (suppressNextContextMenuRef.current) {
+          suppressNextContextMenuRef.current = false;
+          return;
+        }
         const pt = clientToStage(e.clientX, e.clientY);
         setContextMenu({ kind: 'canvas', clientX: e.clientX, clientY: e.clientY, stageX: pt.x, stageY: pt.y });
       }}
@@ -605,6 +752,19 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
             完成 (Esc)
           </button>
         </div>
+      )}
+
+      {zenMode && mode === 'edit' && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleZenMode();
+          }}
+          className="absolute top-3.5 right-4 z-35 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#121216]/92 px-3 py-1.5 text-[11.5px] text-zinc-200 hover:bg-white hover:text-[#09090b] shadow-xl backdrop-blur-xl transition-colors cursor-pointer"
+        >
+          <Minimize2 size={12} /> 退出禅模式 (Alt+Z)
+        </button>
       )}
 
       {connectMode && (
@@ -752,6 +912,30 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                       </text>
                     </>
                   )}
+                  {isSelected && mode === 'edit' && !isHandMode && !spotlightBrush && (
+                    <>
+                      <circle
+                        cx={p1.x}
+                        cy={p1.y}
+                        r={5.5}
+                        fill="#09090b"
+                        stroke="#7dd3fc"
+                        strokeWidth={2}
+                        className="pointer-events-auto cursor-grab"
+                        onPointerDown={(ev) => startEdgeReconnect(ev, edge, 'from', p2, edge.toPort ?? 'top')}
+                      />
+                      <circle
+                        cx={p2.x}
+                        cy={p2.y}
+                        r={5.5}
+                        fill="#09090b"
+                        stroke="#7dd3fc"
+                        strokeWidth={2}
+                        className="pointer-events-auto cursor-grab"
+                        onPointerDown={(ev) => startEdgeReconnect(ev, edge, 'to', p1, edge.fromPort ?? 'bottom')}
+                      />
+                    </>
+                  )}
                 </g>
               );
             })}
@@ -760,6 +944,23 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
               <g>
                 <path d={buildEdgePath(wireDraft.startPt, wireDraft.curPt, wireDraft.fromPort, 'top', 'orthogonal')} fill="none" stroke="#7dd3fc" strokeWidth={1.6} strokeDasharray="5 4" />
                 <circle cx={wireDraft.curPt.x} cy={wireDraft.curPt.y} r={3.5} fill="#7dd3fc" />
+              </g>
+            )}
+
+            {reconnectDraft && (
+              <g>
+                <path
+                  d={
+                    reconnectDraft.end === 'to'
+                      ? buildEdgePath(reconnectDraft.anchorPt, reconnectDraft.curPt, reconnectDraft.anchorPort, 'top', 'orthogonal')
+                      : buildEdgePath(reconnectDraft.curPt, reconnectDraft.anchorPt, 'bottom', reconnectDraft.anchorPort, 'orthogonal')
+                  }
+                  fill="none"
+                  stroke="#7dd3fc"
+                  strokeWidth={1.8}
+                  strokeDasharray="5 4"
+                />
+                <circle cx={reconnectDraft.curPt.x} cy={reconnectDraft.curPt.y} r={4} fill="#7dd3fc" />
               </g>
             )}
 
@@ -783,7 +984,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
             {effectiveNodes.map((node) => {
               const isSelected = selectedNodeIds.includes(node.id) || (selectedType === 'node' && selectedId === node.id);
               const isSource = connectMode && connectSourceId === node.id;
-              const isWireHover = wireDraft?.hoverTargetId === node.id;
+              const isWireHover = wireDraft?.hoverTargetId === node.id || reconnectDraft?.hoverTargetId === node.id;
               const isDragging = draggingIds.has(node.id);
               const isInlineEditing = editingNodeId === node.id;
               const isFocus = node.vis === 'focus';
@@ -803,7 +1004,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                 ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
                 : isSource
                   ? 'ring-2 ring-emerald-400/80 ring-offset-2 ring-offset-[#09090b]'
-                  : isSelected && mode === 'edit'
+                  : isSelected && mode === 'edit' && !isNudging
                     ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
                     : '';
 
@@ -844,6 +1045,10 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
+                    if (suppressNextContextMenuRef.current) {
+                      suppressNextContextMenuRef.current = false;
+                      return;
+                    }
                     select('node', node.id);
                     setContextMenu({ kind: 'node', clientX: e.clientX, clientY: e.clientY, nodeId: node.id });
                   }}
@@ -863,6 +1068,15 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                     baseRing,
                   ].join(' ')}
                 >
+                  {node.locked && mode === 'edit' && (
+                    <span
+                      title="节点已锁定（Ctrl+Shift+L 解锁）"
+                      className="pointer-events-none absolute -top-2.5 left-2 z-30 inline-flex items-center gap-0.5 rounded border border-white/15 bg-[#121216]/95 px-1.5 py-0.5 text-[9.5px] text-zinc-300 shadow"
+                    >
+                      <Lock size={9} />
+                    </span>
+                  )}
+
                   {scenesEnabled && mode === 'edit' && (inspectorTab === 'scene' || spotlightBrush) && (node.vis === 'focus' || node.vis === 'hidden') && (
                     <span
                       className={`pointer-events-none absolute -top-2.5 right-2 z-30 rounded px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide ${
@@ -1092,7 +1306,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                   )}
 
                   {/* Resize Handle */}
-                  {mode === 'edit' && !isHandMode && !spotlightBrush && isSelected && selectedNodeIds.length <= 1 && !isInlineEditing && (
+                  {mode === 'edit' && !isHandMode && !spotlightBrush && isSelected && selectedNodeIds.length <= 1 && !isInlineEditing && !node.locked && (
                     <div
                       onPointerDown={(e) => startNodeInteraction(e, node, true)}
                       onClick={(e) => e.stopPropagation()}

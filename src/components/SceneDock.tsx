@@ -4,7 +4,7 @@ import { useFlowStore } from '../store/useFlowStore';
 import { FlowIcon } from './BrandIcons';
 
 export const SceneDock: React.FC = () => {
-  const { doc, sceneIdx, mode, isPlaying, setSceneIdx, nextScene, addScene } = useFlowStore();
+  const { doc, sceneIdx, mode, zenMode, isPlaying, setSceneIdx, nextScene, addScene } = useFlowStore();
   const [progress, setProgress] = useState(0);
   const progressRef = useRef(0);
 
@@ -40,7 +40,7 @@ export const SceneDock: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [scenesEnabled, isPlaying, mode, doc.scenes.length, doc.autoPlayMs, nextScene]);
 
-  if (!scenesEnabled) return null;
+  if (!scenesEnabled || zenMode) return null;
 
   return (
     <div

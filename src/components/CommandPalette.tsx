@@ -75,6 +75,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     navigateToNode,
     runAutoLayout,
     resetViewport,
+    fitViewportToNodes,
+    toggleZenMode,
+    toggleLockSelectedNodes,
+    copyNodeStyle,
+    pasteNodeStyle,
+    zenMode,
     notify,
   } = useFlowStore();
 
@@ -183,10 +189,76 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
+        id: 'act:fit-all',
+        title: '缩放适配全图 (Fit All)',
+        subtitle: '自动计算画布边界与面板边距并居中显示全部节点',
+        badge: 'Shift+1',
+        icon: <Maximize size={13} />,
+        run: () => {
+          fitViewportToNodes(false);
+          onClose();
+        },
+      },
+      {
+        id: 'act:fit-sel',
+        title: '缩放聚焦选中节点 (Fit Selection)',
+        subtitle: '将当前选中的节点居中放大至最佳视野',
+        badge: 'Shift+2',
+        icon: <Maximize size={13} />,
+        run: () => {
+          fitViewportToNodes(true);
+          onClose();
+        },
+      },
+      {
+        id: 'act:zen',
+        title: zenMode ? '退出禅模式 (显示工具与检查器)' : '开启禅模式 (隐藏四周面板)',
+        subtitle: '纯净画布沉浸创作，按 Alt+Z 或 Esc 恢复',
+        badge: 'Alt+Z',
+        icon: <Maximize size={13} />,
+        run: () => {
+          toggleZenMode();
+          onClose();
+        },
+      },
+      {
+        id: 'act:lock',
+        title: '锁定 / 解锁选中节点',
+        subtitle: '锁定后禁止拖动、缩放、微调与删除，防止误触',
+        badge: 'Ctrl+Shift+L',
+        icon: <Layers size={13} />,
+        run: () => {
+          toggleLockSelectedNodes();
+          onClose();
+        },
+      },
+      {
+        id: 'act:copy-style',
+        title: '吸取选中节点样式 (格式刷)',
+        subtitle: '复制节点强调色、边框风格、尺寸与字体大小',
+        badge: 'Ctrl+Alt+C',
+        icon: <Wand2 size={13} />,
+        run: () => {
+          copyNodeStyle();
+          onClose();
+        },
+      },
+      {
+        id: 'act:paste-style',
+        title: '粘贴样式到选中节点',
+        subtitle: '将已吸取的样式一键应用至当前选中的全部节点',
+        badge: 'Ctrl+Alt+V',
+        icon: <Wand2 size={13} />,
+        run: () => {
+          pasteNodeStyle();
+          onClose();
+        },
+      },
+      {
         id: 'act:reset-vp',
         title: '重置画布视角 (100%)',
         subtitle: '恢复缩放与平移至默认中心',
-        badge: 'F',
+        badge: 'Ctrl+0',
         icon: <Maximize size={13} />,
         run: () => {
           resetViewport();

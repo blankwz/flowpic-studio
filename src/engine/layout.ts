@@ -335,6 +335,7 @@ export function resolveEffectiveNode(node: FlowNode, scene: FlowScene | undefine
     imageUrl: node.imageUrl,
     imageFit: node.imageFit ?? 'cover',
     fontSize: node.fontSize ?? 18,
+    locked: Boolean(node.locked),
     subDoc: node.subDoc,
     variant: ov?.variant ?? 'default',
     vis,

@@ -17,7 +17,9 @@ import {
   GitCommitHorizontal,
   Image as ImageIcon,
   LayoutGrid,
+  Lock,
   PackageOpen,
+  Paintbrush,
   Pencil,
   PlusSquare,
   Scissors,
@@ -56,6 +58,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
     copySelectedNodes,
     cutSelectedNodes,
     pasteClipboardNodes,
+    copyNodeStyle,
+    pasteNodeStyle,
+    toggleLockSelectedNodes,
     reorderNode,
     deleteNode,
     enterSubCanvas,
@@ -134,6 +139,18 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
         <button type="button" className={itemCls} onClick={() => { setMode('edit'); if (!selectedNodeIds.includes(nodeId)) select('node', nodeId); cutSelectedNodes(); onClose(); }}>
           <span className="inline-flex items-center gap-2"><Scissors size={13} /> 剪切（跨层迁移）</span>
           <span className="text-[10px] text-zinc-500">Ctrl+X</span>
+        </button>
+        <button type="button" className={itemCls} onClick={() => { setMode('edit'); if (!selectedNodeIds.includes(nodeId)) select('node', nodeId); copyNodeStyle(); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Paintbrush size={13} /> 复制样式</span>
+          <span className="text-[10px] text-zinc-500">Ctrl+Alt+C</span>
+        </button>
+        <button type="button" className={itemCls} onClick={() => { setMode('edit'); if (!selectedNodeIds.includes(nodeId)) select('node', nodeId); pasteNodeStyle(); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Paintbrush size={13} /> 粘贴样式</span>
+          <span className="text-[10px] text-zinc-500">Ctrl+Alt+V</span>
+        </button>
+        <button type="button" className={itemCls} onClick={() => { setMode('edit'); if (!selectedNodeIds.includes(nodeId)) select('node', nodeId); toggleLockSelectedNodes(); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Lock size={13} /> {node?.locked ? '解锁节点' : '锁定节点（防误拖）'}</span>
+          <span className="text-[10px] text-zinc-500">Ctrl+Shift+L</span>
         </button>
         <button type="button" className={itemCls} onClick={() => { setMode('edit'); duplicateNode(nodeId); onClose(); }}>
           <span className="inline-flex items-center gap-2"><Copy size={13} /> 原地克隆副本</span>

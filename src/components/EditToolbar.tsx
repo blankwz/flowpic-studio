@@ -24,6 +24,7 @@ export const EditToolbar: React.FC = () => {
   const {
     doc,
     mode,
+    zenMode,
     activeTool,
     connectMode,
     spotlightBrush,
@@ -38,7 +39,7 @@ export const EditToolbar: React.FC = () => {
   } = useFlowStore();
   const imgInputRef = useRef<HTMLInputElement | null>(null);
 
-  if (mode !== 'edit') return null;
+  if (mode !== 'edit' || zenMode) return null;
   const scenesEnabled = doc.enableScenes !== false;
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
