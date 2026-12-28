@@ -18,6 +18,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
+import { useI18n } from '../i18n';
 
 export const BatchToolbar: React.FC = () => {
   const {
@@ -37,6 +38,7 @@ export const BatchToolbar: React.FC = () => {
     deleteSelectedNodes,
     notify,
   } = useFlowStore();
+  const { t } = useI18n();
 
   if (mode !== 'edit' || selectedNodeIds.length < 2) return null;
   const scenesEnabled = doc.enableScenes !== false;
@@ -64,28 +66,29 @@ export const BatchToolbar: React.FC = () => {
     <div
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
       className="absolute top-3.5 left-1/2 -translate-x-1/2 z-35 inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#141419]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl"
     >
       <span className="text-[11px] font-medium text-sky-300 px-1.5 tabular-nums whitespace-nowrap">
-        已选 {selectedNodeIds.length} 项
+        {t(`已选 ${selectedNodeIds.length} 项`, `${selectedNodeIds.length} selected`)}
       </span>
 
       <button
         type="button"
-        title="将选中素材封装为一个可双击进入的子画布模块盒"
+        title={t('将选中素材封装为一个可双击进入的子画布模块盒', 'Pack selected into a Sub-Canvas')}
         onClick={() => packSelectedIntoSubCanvas()}
         className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-2.5 py-1 text-[11px] font-semibold hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
       >
-        <Box size={12} /> 封装为子画布
+        <Box size={12} /> {t('封装为子画布', 'Pack Sub-Canvas')}
       </button>
 
       <button
         type="button"
-        title="为选中节点一键套上区域分组框 (Ctrl+G)"
+        title={t('为选中节点一键套上区域分组框 (Ctrl+G)', 'Wrap selected in Group (Ctrl+G)')}
         onClick={() => wrapSelectedInGroup()}
         className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2 py-1 text-[11px] text-zinc-100 hover:bg-white/15 cursor-pointer whitespace-nowrap"
       >
-        <SquareDashed size={12} /> 套入分组框
+        <SquareDashed size={12} /> {t('套入分组框', 'Wrap Group')}
       </button>
 
       <button type="button" title="复制选中节点 (Ctrl+C，可跨子画布粘贴)" onClick={copySelectedNodes} className={btnCls}>

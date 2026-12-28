@@ -122,10 +122,27 @@ export default function App() {
         return;
       }
 
+      const anyModalOpen = aiOpen || projectsOpen || shortcutsOpen || paletteOpen;
+      if (anyModalOpen) {
+        if (e.key === 'Escape') {
+          setAiOpen(false);
+          setProjectsOpen(false);
+          setShortcutsOpen(false);
+          setPaletteOpen(false);
+        }
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redoDoc();
         else undoDoc();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redoDoc();
         return;
       }
 
@@ -313,11 +330,17 @@ export default function App() {
       if (e.key === ' ') setSpacePanActive(false);
     };
 
+    const onBlur = () => {
+      setSpacePanActive(false);
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [
     view,

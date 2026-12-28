@@ -5,6 +5,7 @@ import { exportJSON, exportWorkspaceBackup } from '../engine/exporter';
 import { parseMermaidToFlowPic } from '../engine/mermaid';
 import { parseFlowPicJSON } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
+import { useI18n } from '../i18n';
 import { FlowIcon } from './BrandIcons';
 
 interface ProjectsDrawerProps {
@@ -23,6 +24,7 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
     deleteProject,
     notify,
   } = useFlowStore();
+  const { t } = useI18n();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
 
@@ -95,7 +97,7 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
         <div className="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <FolderOpen size={15} />
-            <span>我的画布项目库</span>
+            <span>{t('我的画布项目库', 'My Projects')}</span>
             <span className="rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-zinc-300 tabular-nums">
               {projects.length}
             </span>
@@ -103,21 +105,21 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              title="将当前项目库全部画布打包导出为一个备份文件"
+              title={t('将当前项目库全部画布打包导出为一个备份文件', 'Export all projects as a backup file')}
               onClick={() => {
                 exportWorkspaceBackup(projects);
-                notify(`已导出全库备份（共 ${projects.length} 个项目）`);
+                notify(t(`已导出全库备份（共 ${projects.length} 个项目）`, `Exported backup (${projects.length} projects)`));
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/5 px-2 py-1 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
-              <Download size={12} /> 全库备份
+              <Download size={12} /> {t('全库备份', 'Backup')}
             </button>
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
               className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/5 px-2.5 py-1 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
-              <Upload size={12} /> 导入
+              <Upload size={12} /> {t('导入', 'Import')}
             </button>
             <input ref={fileRef} type="file" accept=".json,.flowpic.json,.mmd,.mermaid" className="hidden" onChange={handleImportFile} />
             <button
@@ -138,12 +140,12 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索已保存的项目..."
+                placeholder={t('搜索已保存的项目...', 'Search saved projects...')}
                 className="w-full rounded-lg border border-white/10 bg-[#0b0b0e] pl-7 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-white/30"
               />
             </div>
             <div className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider">
-              已保存的画布 ({filteredProjects.length})
+              {t(`已保存的画布 (${filteredProjects.length})`, `Saved Projects (${filteredProjects.length})`)}
             </div>
             <div className="flex flex-col gap-1.5">
               {filteredProjects.map((p) => {
@@ -197,17 +199,19 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
                       >
                         <Copy size={13} />
                       </button>
-                      <button
-                        type="button"
-                        title="删除画布"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteProject(p.id);
-                        }}
-                        className="p-1.5 rounded-md text-zinc-400 hover:bg-red-500/20 hover:text-red-300 cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {projects.length > 1 && (
+                        <button
+                          type="button"
+                          title={t('删除画布', 'Delete Project')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteProject(p.id);
+                          }}
+                          className="p-1.5 rounded-md text-zinc-400 hover:bg-red-500/20 hover:text-red-300 cursor-pointer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Copy, Maximize2, Pause, Play, Plus, Trash2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
+import { useI18n } from '../i18n';
 import { FlowIcon } from './BrandIcons';
 
 const PLAY_SPEEDS = [2000, 3500, 5500] as const;
@@ -23,6 +24,7 @@ export const SceneDock: React.FC = () => {
     duplicateScene,
     deleteScene,
   } = useFlowStore();
+  const { locale, t } = useI18n();
   const [progress, setProgress] = useState(0);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [draftLabel, setDraftLabel] = useState('');
@@ -212,11 +214,11 @@ export const SceneDock: React.FC = () => {
           {mode === 'edit' && (
             <button
               type="button"
-              title="新建演示分镜"
+              title={t('新建演示分镜', 'New Scene')}
               onClick={addScene}
               className="ml-1 inline-flex items-center gap-1 rounded-[7px] border border-dashed border-white/20 px-2 py-1.5 text-[11px] text-zinc-300 hover:border-white/50 hover:text-white hover:bg-white/5 cursor-pointer whitespace-nowrap"
             >
-              <Plus size={12} /> 新建分镜
+              <Plus size={12} /> {t('新建分镜', 'Add Scene')}
             </button>
           )}
           {mode === 'present' && (
@@ -258,17 +260,17 @@ export const SceneDock: React.FC = () => {
               </button>
               <button
                 type="button"
-                title="切换演示激光笔高亮光圈 (L)"
+                title={t('切换演示激光笔高亮光圈 (L)', 'Toggle Laser Pointer (L)')}
                 onClick={() => window.dispatchEvent(new CustomEvent('flowpic:toggle-laser'))}
                 className={`px-1.5 py-1 rounded-md text-[10.5px] cursor-pointer transition-colors ${
                   laserOn ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50' : 'text-zinc-400 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                激光笔
+                {t('激光笔', 'Laser')}
               </button>
               <button
                 type="button"
-                title="全屏演示 (F)"
+                title={t('全屏演示 (F)', 'Fullscreen (F)')}
                 onClick={toggleFullscreen}
                 className="p-1.5 rounded-md text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
               >
@@ -280,8 +282,18 @@ export const SceneDock: React.FC = () => {
 
         {(scene?.captionZh || scene?.captionEn) && (
           <div className="text-center px-2 max-w-[680px] flex flex-col gap-0.5">
-            {scene.captionZh && <div className="text-[12.5px] text-zinc-200 leading-snug">{scene.captionZh}</div>}
-            {scene.captionEn && <div className="text-[11px] text-zinc-500 leading-snug">{scene.captionEn}</div>}
+            {locale === 'zh' && (
+              <div className="text-[12.5px] text-zinc-200 leading-snug">{scene.captionZh || scene.captionEn}</div>
+            )}
+            {locale === 'en' && (
+              <div className="text-[12.5px] text-zinc-200 leading-snug">{scene.captionEn || scene.captionZh}</div>
+            )}
+            {locale === 'bilingual' && (
+              <>
+                {scene.captionZh && <div className="text-[12.5px] text-zinc-200 leading-snug">{scene.captionZh}</div>}
+                {scene.captionEn && <div className="text-[11px] text-zinc-500 leading-snug">{scene.captionEn}</div>}
+              </>
+            )}
           </div>
         )}
 

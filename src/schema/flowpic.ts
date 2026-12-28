@@ -220,7 +220,7 @@ export function stripMarkdownFence(raw: string): string {
   return s;
 }
 
-function sanitizeFlowPicRaw(raw: unknown): unknown {
+function sanitizeFlowPicRaw(raw: unknown, depth = 0): unknown {
   if (!raw || typeof raw !== 'object') return raw;
   const obj = raw as Record<string, unknown>;
   const validTypes = new Set(['card', 'group', 'grid-group', 'decision', 'database', 'pill', 'note', 'text', 'image', 'subcanvas']);
@@ -230,13 +230,19 @@ function sanitizeFlowPicRaw(raw: unknown): unknown {
   const validCurves = new Set(['orthogonal', 'bezier', 'straight', 'step']);
   const validStrokes = new Set(['solid', 'dashed', 'dotted', 'animated-dash']);
   const validMarkers = new Set(['dot', 'arrow', 'diamond', 'none']);
+  const validVis = new Set(['focus', 'context', 'dim', 'hidden']);
 
   const rawNodes = Array.isArray(obj.nodes) ? obj.nodes : [];
   const nodeIds = new Set<string>();
   const cleanNodes = rawNodes
     .filter((n): n is Record<string, unknown> => Boolean(n && typeof n === 'object'))
     .map((n, idx) => {
-      const id = typeof n.id === 'string' && n.id.trim() ? n.id.trim() : `n_${idx + 1}`;
+      const baseId = typeof n.id === 'string' && n.id.trim() ? n.id.trim() : `n_${idx + 1}`;
+      let id = baseId;
+      let suffix = 2;
+      while (nodeIds.has(id)) {
+        id = `${baseId}_${suffix++}`;
+      }
       nodeIds.add(id);
       const rawType = typeof n.type === 'string' ? n.type.trim() : 'card';
       const type = validTypes.has(rawType) ? rawType : 'card';
@@ -260,8 +266,10 @@ function sanitizeFlowPicRaw(raw: unknown): unknown {
         borderStyle: typeof n.borderStyle === 'string' && validBorders.has(n.borderStyle) ? n.borderStyle : undefined,
         status: typeof n.status === 'string' && validStatuses.has(n.status) ? n.status : undefined,
       };
-      if (n.subDoc && typeof n.subDoc === 'object') {
-        clean.subDoc = sanitizeFlowPicRaw(n.subDoc);
+      if (n.subDoc && typeof n.subDoc === 'object' && depth < 8) {
+        clean.subDoc = sanitizeFlowPicRaw(n.subDoc, depth + 1);
+      } else if ('subDoc' in clean && depth >= 8) {
+        delete clean.subDoc;
       }
       return clean;
     });
@@ -285,15 +293,25 @@ function sanitizeFlowPicRaw(raw: unknown): unknown {
 
   const cleanScenes = rawScenes
     .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
-    .map((s, idx) => ({
-      ...s,
-      id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `scene_${idx + 1}`,
-      label: (typeof s.label === 'string' && s.label.trim()) || (typeof s.name === 'string' && s.name.trim()) || `分镜 ${idx + 1}`,
-      captionZh: (typeof s.captionZh === 'string' ? s.captionZh : typeof s.caption === 'string' ? s.caption : undefined),
-      backdrop: s.backdrop === 'dim' || s.backdrop === 'context' || s.backdrop === 'hidden' ? s.backdrop : 'dim',
-      states: s.states && typeof s.states === 'object' && !Array.isArray(s.states) ? s.states : {},
-      camera: s.camera && typeof s.camera === 'object' ? s.camera : { scale: 1, tx: 0, ty: 0, autoFit: true },
-    }));
+    .map((s, idx) => {
+      const cleanStates: Record<string, string> = {};
+      if (s.states && typeof s.states === 'object' && !Array.isArray(s.states)) {
+        for (const [k, v] of Object.entries(s.states as Record<string, unknown>)) {
+          if (typeof v === 'string' && validVis.has(v)) {
+            cleanStates[k] = v;
+          }
+        }
+      }
+      return {
+        ...s,
+        id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `scene_${idx + 1}`,
+        label: (typeof s.label === 'string' && s.label.trim()) || (typeof s.name === 'string' && s.name.trim()) || `分镜 ${idx + 1}`,
+        captionZh: (typeof s.captionZh === 'string' ? s.captionZh : typeof s.caption === 'string' ? s.caption : undefined),
+        backdrop: s.backdrop === 'dim' || s.backdrop === 'context' || s.backdrop === 'hidden' ? s.backdrop : 'dim',
+        states: cleanStates,
+        camera: s.camera && typeof s.camera === 'object' ? s.camera : { scale: 1, tx: 0, ty: 0, autoFit: true },
+      };
+    });
 
   return {
     ...obj,

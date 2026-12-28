@@ -122,6 +122,12 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
   const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!open) {
+      abortRef.current?.abort();
+    }
+  }, [open]);
+
+  useEffect(() => {
     return () => {
       abortRef.current?.abort();
     };
@@ -368,47 +374,54 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
 
+        const processSseLine = (rawLine: string) => {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) return;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') return;
+          try {
+            const chunk = JSON.parse(payloadStr);
+            const delta = chunk?.choices?.[0]?.delta;
+            if (!delta) return;
+            const rChunk: string = delta.reasoning_content ?? delta.reasoning ?? '';
+            if (rChunk) {
+              deltaReasoning += rChunk;
+              accReasoning = deltaReasoning + splitThinkFromContent(rawContentStream).inlineReasoning;
+              setInferStage('reasoning');
+              setLiveReasoning(accReasoning);
+            }
+            const cChunk: string = delta.content ?? '';
+            if (cChunk) {
+              rawContentStream += cChunk;
+              const split = splitThinkFromContent(rawContentStream);
+              accReasoning = deltaReasoning + split.inlineReasoning;
+              accContent = split.visibleContent;
+              if (accReasoning) setLiveReasoning(accReasoning);
+              if (split.inThink && !accContent.trim()) {
+                setInferStage('reasoning');
+              } else if (accContent) {
+                setInferStage('compiling');
+                setLiveContent(accContent);
+              }
+            }
+          } catch {
+            // ignore malformed keepalive chunk
+          }
+        };
+
         while (true) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) {
+            buffer += decoder.decode();
+            if (buffer.trim()) {
+              buffer.split(/\r?\n/).forEach(processSseLine);
+            }
+            break;
+          }
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split(/\r?\n/);
           buffer = lines.pop() ?? '';
-
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith('data:')) continue;
-            const payloadStr = line.slice(5).trim();
-            if (!payloadStr || payloadStr === '[DONE]') continue;
-            try {
-              const chunk = JSON.parse(payloadStr);
-              const delta = chunk?.choices?.[0]?.delta;
-              if (!delta) continue;
-              const rChunk: string = delta.reasoning_content ?? delta.reasoning ?? '';
-              if (rChunk) {
-                deltaReasoning += rChunk;
-                accReasoning = deltaReasoning + splitThinkFromContent(rawContentStream).inlineReasoning;
-                setInferStage('reasoning');
-                setLiveReasoning(accReasoning);
-              }
-              const cChunk: string = delta.content ?? '';
-              if (cChunk) {
-                rawContentStream += cChunk;
-                const split = splitThinkFromContent(rawContentStream);
-                accReasoning = deltaReasoning + split.inlineReasoning;
-                accContent = split.visibleContent;
-                if (accReasoning) setLiveReasoning(accReasoning);
-                if (split.inThink && !accContent.trim()) {
-                  setInferStage('reasoning');
-                } else if (accContent) {
-                  setInferStage('compiling');
-                  setLiveContent(accContent);
-                }
-              }
-            } catch {
-              // ignore malformed keepalive chunk
-            }
-          }
+          lines.forEach(processSseLine);
         }
       } else {
         const data = await res.json();

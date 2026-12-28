@@ -134,12 +134,27 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
       continue;
     }
 
-    // Match edge expressions: A -->|label| B, A -.-> B, A ==> B, A -- label --> B
-    const edgeMatch = line.match(
-      /^(.+?)\s*(-->|-\.->|==>|---)\s*(?:\|([^|]+)\|)?\s*(.+)$/
-    );
-    if (edgeMatch) {
-      const [, rawFrom, arrow, label, rawTo] = edgeMatch;
+    const cleanLine = line.replace(/;\s*$/, '');
+
+    // Match edge expressions:
+    // 1) A -->|label| B, A -.-> B, A ==> B, A --- B
+    // 2) A -- label --> B, A -. label .-> B
+    let edgeParts: { rawFrom: string; arrow: string; label?: string; rawTo: string } | null = null;
+    const inlineLabelMatch = cleanLine.match(/^(.+?)\s*(--|-\.)\s+(.+?)\s*(-->|\.\->)\s*(.+)$/);
+    if (inlineLabelMatch) {
+      const [, rawFrom, startOp, label, endOp, rawTo] = inlineLabelMatch;
+      const arrow = startOp === '-.' || endOp === '.->' ? '-.->' : '-->';
+      edgeParts = { rawFrom, arrow, label, rawTo };
+    } else {
+      const edgeMatch = cleanLine.match(/^(.+?)\s*(-->|-\.->|==>|---)\s*(?:\|([^|]+)\|)?\s*(.+)$/);
+      if (edgeMatch) {
+        const [, rawFrom, arrow, label, rawTo] = edgeMatch;
+        edgeParts = { rawFrom, arrow, label, rawTo };
+      }
+    }
+
+    if (edgeParts) {
+      const { rawFrom, arrow, label, rawTo } = edgeParts;
       const fromTok = parseNodeToken(rawFrom);
       const toTok = parseNodeToken(rawTo);
       if (fromTok && toTok) {
@@ -168,7 +183,7 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
     }
 
     // Standalone node declaration
-    const single = parseNodeToken(line.replace(/;$/, ''));
+    const single = parseNodeToken(cleanLine);
     if (single) ensureNode(single);
   }
 
@@ -192,8 +207,8 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
     },
   ];
 
-  // Auto-create up to 3 spotlight scenes for key nodes so presentation mode works out of the box
-  nodes.slice(0, 3).forEach((n, idx) => {
+  // Auto-create up to 3 spotlight scenes for key non-group nodes so presentation mode works out of the box
+  nodes.filter((n) => n.type !== 'group').slice(0, 3).forEach((n, idx) => {
     const states: Record<string, 'focus' | 'context' | 'dim'> = {};
     const neighbors = new Set<string>();
     edges.forEach((e) => {

@@ -4,6 +4,7 @@ import type { FlowEdge, FlowNode, FlowPicDocument, FlowScene, NodeVisibility, Po
 import { applyAutoLayout, applySmartLayout, getDefaultNodeSize, resolveEffectiveNode, STAGE_H, STAGE_W, type LayoutPreset } from '../engine/layout';
 import { loadProjectsFromIDB, saveProjectsToIDB } from '../engine/storage';
 import { createPersonalAgentStackPreset, createPresetByKey, type PresetKey } from '../data/presets';
+import { loadInitialLocale, pickText, saveLocale, type AppLocale } from '../i18n/core';
 
 const PROJECTS_KEY = 'flowpic_studio_v3_projects';
 const ACTIVE_ID_KEY = 'flowpic_studio_v3_active_id';
@@ -199,6 +200,9 @@ const boot = loadInitialProjects();
 const bootDoc = boot.projects.find((p) => p.id === boot.activeId)?.doc ?? boot.projects[0].doc;
 
 interface FlowState {
+  locale: AppLocale;
+  setLocale: (locale: AppLocale) => void;
+  cycleLocale: () => void;
   view: AppView;
   projects: ProjectEntry[];
   activeProjectId: string;
@@ -318,6 +322,7 @@ interface FlowState {
   setSceneNodeState: (nodeId: string, vis: NodeVisibility) => void;
   focusOnlyNodeInScene: (nodeId: string) => void;
   resetAllNodesVisibleInScene: () => void;
+  showAllHiddenNodesInScene: () => void;
   runAutoLayout: (preset?: LayoutPreset) => void;
   loadPreset: (name: PresetKey) => void;
 
@@ -339,6 +344,27 @@ interface FlowState {
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
+function cleanScenesForDroppedNodes(scenes: FlowScene[], drop: Set<string>): FlowScene[] {
+  return scenes.map((sc) => {
+    const states = { ...sc.states };
+    drop.forEach((id) => { delete states[id]; });
+    let overrides = sc.overrides;
+    if (overrides) {
+      const nextOv = { ...overrides };
+      let changed = false;
+      drop.forEach((id) => {
+        if (id in nextOv) {
+          delete nextOv[id];
+          changed = true;
+        }
+      });
+      if (changed) overrides = nextOv;
+    }
+    const extraEdges = sc.extraEdges?.filter((e) => !drop.has(e.from) && !drop.has(e.to));
+    return { ...sc, states, overrides, extraEdges };
+  });
+}
+
 function commitDocUpdate(
   projects: ProjectEntry[],
   activeId: string,
@@ -357,6 +383,19 @@ function commitDocUpdate(
 export const useFlowStore = create<FlowState>()(
   temporal(
     (set, get) => ({
+      locale: loadInitialLocale(),
+      setLocale: (locale) => {
+        saveLocale(locale);
+        set({ locale });
+        const label = locale === 'zh' ? '简体中文' : locale === 'en' ? 'English' : '中英双语 Bilingual';
+        get().notify(pickText(locale, `已切换语言：${label}`, `Language switched to: ${label}`));
+      },
+      cycleLocale: () => {
+        const order: AppLocale[] = ['bilingual', 'zh', 'en'];
+        const cur = get().locale;
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        get().setLocale(next);
+      },
       view: 'home',
       projects: boot.projects,
       activeProjectId: boot.activeId,
@@ -815,6 +854,7 @@ export const useFlowStore = create<FlowState>()(
           ...doc,
           nodes: doc.nodes.filter((n) => !idSet.has(n.id)),
           edges: doc.edges.filter((e) => !idSet.has(e.from) && !idSet.has(e.to)),
+          scenes: cleanScenesForDroppedNodes(doc.scenes, idSet),
         };
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
         set({
@@ -944,19 +984,63 @@ export const useFlowStore = create<FlowState>()(
       },
 
       undoDoc: () => {
-        useFlowStore.temporal.getState().undo();
-        const { projects, activeProjectId, navPath, doc } = get();
+        const temporalState = useFlowStore.temporal.getState();
+        const loc = get().locale;
+        if (temporalState.pastStates.length === 0) {
+          get().notify(pickText(loc, '没有可撤销的操作', 'Nothing to undo'));
+          return;
+        }
+        temporalState.undo();
+        const { projects, activeProjectId, navPath, doc, sceneIdx, selectedType, selectedId, selectedNodeIds } = get();
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, doc);
-        set({ projects: nextProjects });
-        get().notify('已撤销上一步');
+        const safeSceneIdx = Math.max(0, Math.min(sceneIdx, Math.max(0, doc.scenes.length - 1)));
+        const nodeIdSet = new Set(doc.nodes.map((n) => n.id));
+        const edgeIdSet = new Set(doc.edges.map((e) => e.id));
+        const validNodeIds = selectedNodeIds.filter((id) => nodeIdSet.has(id));
+        const validSelected =
+          selectedType === 'node'
+            ? selectedId && nodeIdSet.has(selectedId)
+            : selectedType === 'edge'
+              ? selectedId && edgeIdSet.has(selectedId)
+              : false;
+        set({
+          projects: nextProjects,
+          sceneIdx: safeSceneIdx,
+          selectedNodeIds: validNodeIds,
+          selectedType: validSelected ? selectedType : validNodeIds.length > 0 ? 'node' : null,
+          selectedId: validSelected ? selectedId : validNodeIds[0] ?? null,
+        });
+        get().notify(pickText(loc, '已撤销上一步', 'Undid last action'));
       },
 
       redoDoc: () => {
-        useFlowStore.temporal.getState().redo();
-        const { projects, activeProjectId, navPath, doc } = get();
+        const temporalState = useFlowStore.temporal.getState();
+        const loc = get().locale;
+        if (temporalState.futureStates.length === 0) {
+          get().notify(pickText(loc, '没有可重做的操作', 'Nothing to redo'));
+          return;
+        }
+        temporalState.redo();
+        const { projects, activeProjectId, navPath, doc, sceneIdx, selectedType, selectedId, selectedNodeIds } = get();
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, doc);
-        set({ projects: nextProjects });
-        get().notify('已重做');
+        const safeSceneIdx = Math.max(0, Math.min(sceneIdx, Math.max(0, doc.scenes.length - 1)));
+        const nodeIdSet = new Set(doc.nodes.map((n) => n.id));
+        const edgeIdSet = new Set(doc.edges.map((e) => e.id));
+        const validNodeIds = selectedNodeIds.filter((id) => nodeIdSet.has(id));
+        const validSelected =
+          selectedType === 'node'
+            ? selectedId && nodeIdSet.has(selectedId)
+            : selectedType === 'edge'
+              ? selectedId && edgeIdSet.has(selectedId)
+              : false;
+        set({
+          projects: nextProjects,
+          sceneIdx: safeSceneIdx,
+          selectedNodeIds: validNodeIds,
+          selectedType: validSelected ? selectedType : validNodeIds.length > 0 ? 'node' : null,
+          selectedId: validSelected ? selectedId : validNodeIds[0] ?? null,
+        });
+        get().notify(pickText(loc, '已重做', 'Redid action'));
       },
 
       setViewport: (panX, panY, zoom) => set({ panX, panY, zoom: Math.max(0.2, Math.min(3, zoom)) }),
@@ -1140,7 +1224,7 @@ export const useFlowStore = create<FlowState>()(
         });
 
         const remainingNodes = doc.nodes.filter((n) => !selSet.has(n.id));
-        const nextScenes = doc.scenes.map((sc, i) => ({
+        const nextScenes = cleanScenesForDroppedNodes(doc.scenes, selSet).map((sc, i) => ({
           ...sc,
           states: { ...sc.states, [subId]: i === sceneIdx ? ('focus' as const) : ('context' as const) },
         }));
@@ -1187,23 +1271,57 @@ export const useFlowStore = create<FlowState>()(
         const dx = Math.round((sx + (subNode.w ?? 276) / 2 - icx) / 8) * 8;
         const dy = Math.round((sy + (subNode.h ?? 74) / 2 - icy) / 8) * 8;
 
-        const unpackedNodes = inner.nodes.map((n) => ({
-          ...JSON.parse(JSON.stringify(n)),
-          x: (n.x ?? 0) + dx,
-          y: (n.y ?? 0) + dy,
-        }));
+        const existingNodeIds = new Set(doc.nodes.filter((n) => n.id !== nodeId).map((n) => n.id));
+        const existingEdgeIds = new Set(doc.edges.filter((e) => e.from !== nodeId && e.to !== nodeId).map((e) => e.id));
+        const idMap = new Map<string, string>();
+        const unpackedNodes: FlowNode[] = inner.nodes.map((n) => {
+          const copy = JSON.parse(JSON.stringify(n)) as FlowNode;
+          let nextNodeId = copy.id;
+          while (existingNodeIds.has(nextNodeId)) {
+            nextNodeId = nextId('node');
+          }
+          existingNodeIds.add(nextNodeId);
+          idMap.set(n.id, nextNodeId);
+          return {
+            ...copy,
+            id: nextNodeId,
+            x: (n.x ?? 0) + dx,
+            y: (n.y ?? 0) + dy,
+          };
+        });
+        // Remap parentId if inner nodes referenced an inner group whose ID was deduplicated
+        unpackedNodes.forEach((n) => {
+          if (n.parentId && idMap.has(n.parentId)) {
+            n.parentId = idMap.get(n.parentId);
+          }
+        });
+        const unpackedEdges: FlowEdge[] = inner.edges.map((e) => {
+          const copy = JSON.parse(JSON.stringify(e)) as FlowEdge;
+          let nextEdgeId = copy.id;
+          while (existingEdgeIds.has(nextEdgeId)) {
+            nextEdgeId = nextId('edge');
+          }
+          existingEdgeIds.add(nextEdgeId);
+          return {
+            ...copy,
+            id: nextEdgeId,
+            from: idMap.get(e.from) ?? e.from,
+            to: idMap.get(e.to) ?? e.to,
+          };
+        });
         const unpackedIds = unpackedNodes.map((n) => n.id);
 
-        const nextScenes = doc.scenes.map((sc) => {
+        const nextScenes = cleanScenesForDroppedNodes(doc.scenes, new Set([nodeId])).map((sc, idx) => {
+          const origVis = doc.scenes[idx]?.states?.[nodeId] ?? 'context';
           const st = { ...sc.states };
-          unpackedIds.forEach((id) => { st[id] = st[nodeId] ?? 'context'; });
+          unpackedIds.forEach((id) => { st[id] = origVis; });
           return { ...sc, states: st };
         });
 
         const nextDoc: FlowPicDocument = {
           ...doc,
           nodes: [...doc.nodes.filter((n) => n.id !== nodeId), ...unpackedNodes],
-          edges: [...doc.edges.filter((e) => e.from !== nodeId && e.to !== nodeId), ...inner.edges],
+          edges: [...doc.edges.filter((e) => e.from !== nodeId && e.to !== nodeId), ...unpackedEdges],
           scenes: nextScenes,
         };
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
@@ -2098,6 +2216,7 @@ export const useFlowStore = create<FlowState>()(
           ...doc,
           nodes: doc.nodes.filter((n) => n.id !== id),
           edges: doc.edges.filter((e) => e.from !== id && e.to !== id),
+          scenes: cleanScenesForDroppedNodes(doc.scenes, new Set([id])),
         };
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
         set({ projects: nextProjects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
@@ -2119,6 +2238,7 @@ export const useFlowStore = create<FlowState>()(
           ...doc,
           nodes: doc.nodes.filter((n) => !drop.has(n.id)),
           edges: doc.edges.filter((e) => !drop.has(e.from) && !drop.has(e.to)),
+          scenes: cleanScenesForDroppedNodes(doc.scenes, drop),
         };
         const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, next);
         set({ projects: nextProjects, doc: next, selectedId: null, selectedType: null, selectedNodeIds: [] });
@@ -2282,11 +2402,30 @@ export const useFlowStore = create<FlowState>()(
       },
 
       resetAllNodesVisibleInScene: () => {
-        const { doc } = get();
+        const { doc, locale } = get();
         const states: Record<string, NodeVisibility> = {};
         doc.nodes.forEach((n) => { states[n.id] = 'context'; });
         get().updateCurrentScene({ states });
-        get().notify('已恢复全员常规显示');
+        get().notify(pickText(locale, '已恢复全员常规显示', 'Reset all nodes to normal'));
+      },
+
+      showAllHiddenNodesInScene: () => {
+        const { doc, sceneIdx, locale } = get();
+        const cur = doc.scenes[sceneIdx];
+        if (!cur) return;
+        const nextStates: Record<string, NodeVisibility> = { ...cur.states };
+        let restored = 0;
+        doc.nodes.forEach((n) => {
+          if (nextStates[n.id] === 'hidden') {
+            nextStates[n.id] = 'context';
+            restored += 1;
+          }
+        });
+        if (restored === 0) return;
+        get().updateCurrentScene({ states: nextStates });
+        get().notify(
+          pickText(locale, `已取消隐藏 ${restored} 个节点`, `Unhid ${restored} node(s) in current scene`)
+        );
       },
 
       runAutoLayout: (preset = 'tb') => {
@@ -2383,6 +2522,7 @@ export const useFlowStore = create<FlowState>()(
     }),
     {
       partialize: (state) => ({ doc: state.doc }),
+      equality: (pastState, currentState) => pastState.doc === currentState.doc,
       limit: 50,
     }
   )

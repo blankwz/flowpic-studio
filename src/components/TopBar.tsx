@@ -25,8 +25,10 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
+import { useI18n } from '../i18n';
 import { copyMermaidToClipboard, copyStagePNGToClipboard, exportJSON, exportMarkdownDoc, exportMermaidFile, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
+import { LocaleSwitcher } from './LocaleSwitcher';
 
 interface TopBarProps {
   onOpenAI: () => void;
@@ -63,6 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
     redoDoc,
     notify,
   } = useFlowStore();
+  const { t, bi } = useI18n();
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -215,8 +218,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
         notify('已开始 60fps 录制，点击顶部「停止录制」即可下载');
       }
     } catch (err) {
-      if (!scenesEnabled) setMode(prevMode);
-      notify(err instanceof Error ? err.message : '已取消录制');
+      if (scenesEnabled && prevMode !== 'present') setMode(prevMode);
+      notify(err instanceof Error ? err.message : t('已取消录制', 'Recording cancelled'));
     }
   };
 
@@ -264,7 +267,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <button
               type="button"
               onClick={openHome}
-              title="返回项目主页"
+              title={t('返回项目主页', 'Back to Home')}
               className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
             >
               <Home size={13} />
@@ -272,11 +275,11 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <button
               type="button"
               onClick={onOpenProjects}
-              title="切换或新建画布项目"
+              title={t('切换或新建画布项目', 'Switch or Create Project')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-zinc-200 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
             >
               <FolderOpen size={13} />
-              <span className="hidden md:inline">项目库</span>
+              <span className="hidden md:inline">{t('项目库', 'Projects')}</span>
               <span className="rounded bg-white/10 px-1 text-[10px] text-zinc-300 tabular-nums">{projects.length}</span>
             </button>
             <div className="h-4 w-px bg-white/10 shrink-0" />
@@ -321,7 +324,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <button
               type="button"
               disabled={histCount.past === 0}
-              title={`撤销 (Ctrl+Z) · 可撤销 ${histCount.past} 步`}
+              title={t(`撤销 (Ctrl+Z) · 可撤销 ${histCount.past} 步`, `Undo (Ctrl+Z) · ${histCount.past} step(s)`)}
               onClick={undoDoc}
               className="p-1 rounded-md text-zinc-300 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
             >
@@ -330,7 +333,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <button
               type="button"
               disabled={histCount.future === 0}
-              title={`重做 (Ctrl+Shift+Z) · 可重做 ${histCount.future} 步`}
+              title={t(`重做 (Ctrl+Shift+Z) · 可重做 ${histCount.future} 步`, `Redo (Ctrl+Shift+Z) · ${histCount.future} step(s)`)}
               onClick={redoDoc}
               className="p-1 rounded-md text-zinc-300 hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
             >
@@ -338,6 +341,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             </button>
           </div>
         )}
+        <LocaleSwitcher compact />
         {recording && (
           <button
             type="button"
@@ -345,7 +349,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/20 px-2.5 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer"
           >
             <Square size={11} className="fill-rose-400 text-rose-400" />
-            <span>停止录制</span>
+            <span>{t('停止录制', 'Stop Rec')}</span>
           </button>
         )}
 
@@ -358,7 +362,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
                 mode === 'present' ? 'bg-white/14 text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              演示
+              {t('演示', 'Present')}
             </button>
             <button
               type="button"
@@ -367,7 +371,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
                 mode === 'edit' ? 'bg-white/14 text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              编辑
+              {t('编辑', 'Edit')}
             </button>
           </div>
         )}
@@ -376,11 +380,11 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
           <button
             type="button"
             onClick={togglePlay}
-            title="空格键切换播放"
+            title={t('空格键切换播放', 'Space to toggle play')}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
           >
             {isPlaying ? <Pause size={13} /> : <Play size={13} />}
-            <span>{isPlaying ? '暂停' : '播放'}</span>
+            <span>{isPlaying ? t('暂停', 'Pause') : t('播放', 'Play')}</span>
           </button>
         )}
 
@@ -390,7 +394,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#09090b] text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
         >
           <Sparkles size={13} />
-          <span>AI 建图</span>
+          <span>{t('AI 建图', 'AI Studio')}</span>
         </button>
 
         <div ref={exportRef} className="relative">
@@ -403,49 +407,49 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
           >
             <Download size={13} />
-            <span className="hidden sm:inline">导出</span>
+            <span className="hidden sm:inline">{t('导出', 'Export')}</span>
           </button>
           {exportOpen && (
-            <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5">
+            <div className="absolute right-0 mt-1.5 w-56 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5">
               <button type="button" onClick={handleCopyPNG} className="text-left px-3 py-1.5 rounded-lg text-xs text-sky-300 hover:bg-sky-500/15 cursor-pointer inline-flex items-center gap-2">
-                <Copy size={12} /> 复制高清 PNG 到剪贴板
+                <Copy size={12} /> {t('复制高清 PNG 到剪贴板', 'Copy HD PNG to Clipboard')}
               </button>
               <button type="button" onClick={() => void handlePNG(false)} className={menuItemCls}>
-                下载完整高清 PNG
+                {t('下载完整高清 PNG', 'Download HD PNG')}
               </button>
               <button type="button" onClick={() => void handlePNG(true)} className={menuItemCls}>
-                下载透明背景 PNG
+                {t('下载透明背景 PNG', 'Download Transparent PNG')}
               </button>
               <button type="button" onClick={handleSVG} className={menuItemCls}>
-                下载完整矢量 SVG
+                {t('下载完整矢量 SVG', 'Download Vector SVG')}
               </button>
               <div className="h-px bg-white/10 my-0.5" />
               <button type="button" onClick={handleRecordVideo} className="text-left px-3 py-1.5 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 cursor-pointer inline-flex items-center gap-2">
-                <Circle size={10} className="fill-rose-400 text-rose-400" /> 录制演示视频 (WebM)
+                <Circle size={10} className="fill-rose-400 text-rose-400" /> {t('录制演示视频 (WebM)', 'Record Video (WebM)')}
               </button>
-              <button type="button" onClick={() => { setExportOpen(false); exportStandaloneHTML(doc); notify('已导出独立可播放 HTML'); }} className={menuItemCls}>
-                独立演示 HTML
+              <button type="button" onClick={() => { setExportOpen(false); exportStandaloneHTML(doc); notify(t('已导出独立可播放 HTML', 'Exported standalone HTML')); }} className={menuItemCls}>
+                {t('独立演示 HTML', 'Standalone HTML')}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setExportOpen(false);
                   void copyMermaidToClipboard(doc)
-                    .then(() => notify('已复制 Mermaid 流程图源码到剪贴板'))
-                    .catch(() => notify('复制 Mermaid 源码失败'));
+                    .then(() => notify(t('已复制 Mermaid 流程图源码到剪贴板', 'Copied Mermaid source to clipboard')))
+                    .catch(() => notify(t('复制 Mermaid 源码失败', 'Failed to copy Mermaid source')));
                 }}
                 className={menuItemCls}
               >
-                复制 Mermaid 源码
+                {t('复制 Mermaid 源码', 'Copy Mermaid Source')}
               </button>
-              <button type="button" onClick={() => { setExportOpen(false); exportMermaidFile(doc); notify('已导出 .mmd Mermaid 文件'); }} className={menuItemCls}>
-                下载 Mermaid (.mmd)
+              <button type="button" onClick={() => { setExportOpen(false); exportMermaidFile(doc); notify(t('已导出 .mmd Mermaid 文件', 'Exported .mmd Mermaid file')); }} className={menuItemCls}>
+                {t('下载 Mermaid (.mmd)', 'Download Mermaid (.mmd)')}
               </button>
-              <button type="button" onClick={() => { setExportOpen(false); exportMarkdownDoc(doc); notify('已导出 Markdown 架构说明文档 (.md)'); }} className={menuItemCls}>
-                Markdown 架构文档 (.md)
+              <button type="button" onClick={() => { setExportOpen(false); exportMarkdownDoc(doc); notify(t('已导出 Markdown 架构说明文档 (.md)', 'Exported Markdown doc (.md)')); }} className={menuItemCls}>
+                {t('Markdown 架构文档 (.md)', 'Markdown Doc (.md)')}
               </button>
-              <button type="button" onClick={() => { setExportOpen(false); exportJSON(doc); notify('已导出 .flowpic.json'); }} className={menuItemCls}>
-                FlowPic JSON 源码
+              <button type="button" onClick={() => { setExportOpen(false); exportJSON(doc); notify(t('已导出 .flowpic.json', 'Exported .flowpic.json')); }} className={menuItemCls}>
+                {t('FlowPic JSON 源码', 'FlowPic JSON Source')}
               </button>
             </div>
           )}
@@ -454,7 +458,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
         <div ref={moreRef} className="relative">
           <button
             type="button"
-            title="更多画布工具（排版 / 撤销 / 搜索 / 分镜开关 / 快捷键）"
+            title={t('更多画布工具（排版 / 撤销 / 搜索 / 分镜开关 / 快捷键）', 'More tools (Layout / Undo / Search / Scenes / Shortcuts)')}
             onClick={() => {
               setMoreOpen((v) => !v);
               setExportOpen(false);
@@ -466,18 +470,18 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <MoreHorizontal size={15} />
           </button>
           {moreOpen && (
-            <div className="absolute right-0 mt-1.5 w-56 rounded-xl border border-white/15 bg-[#141418] p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
+            <div className="absolute right-0 mt-1.5 w-60 rounded-xl border border-white/15 bg-[#141418] p-1.5 shadow-2xl z-50 flex flex-col gap-0.5">
               {mode === 'edit' && (
                 <>
-                  <div className="px-2.5 py-0.5 text-[10px] font-medium text-zinc-500">智能排版</div>
+                  <div className="px-2.5 py-0.5 text-[10px] font-medium text-zinc-500">{bi('智能排版', 'Auto Layout')}</div>
                   <button type="button" onClick={() => { setMoreOpen(false); runAutoLayout('tb'); }} className={menuItemCls}>
-                    <span className="inline-flex items-center gap-2"><ArrowDown size={12} className="text-zinc-400" /> 纵向分层架构</span>
+                    <span className="inline-flex items-center gap-2"><ArrowDown size={12} className="text-zinc-400" /> {t('纵向分层架构', 'Top-Bottom Hierarchy')}</span>
                   </button>
                   <button type="button" onClick={() => { setMoreOpen(false); runAutoLayout('lr'); }} className={menuItemCls}>
-                    <span className="inline-flex items-center gap-2"><ArrowRight size={12} className="text-zinc-400" /> 横向流水线</span>
+                    <span className="inline-flex items-center gap-2"><ArrowRight size={12} className="text-zinc-400" /> {t('横向流水线', 'Left-Right Pipeline')}</span>
                   </button>
                   <button type="button" onClick={() => { setMoreOpen(false); runAutoLayout('grid'); }} className={menuItemCls}>
-                    <span className="inline-flex items-center gap-2"><LayoutGrid size={12} className="text-zinc-400" /> 整齐网格矩阵</span>
+                    <span className="inline-flex items-center gap-2"><LayoutGrid size={12} className="text-zinc-400" /> {t('整齐网格矩阵', 'Grid Matrix')}</span>
                   </button>
                   <button
                     type="button"
@@ -485,47 +489,47 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
                     onClick={() => { setMoreOpen(false); runAutoLayout('selection'); }}
                     className={`${menuItemCls} disabled:opacity-40`}
                   >
-                    <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> 仅排版选中区域 ({selectedNodeIds.length})</span>
+                    <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> {t(`仅排版选中区域 (${selectedNodeIds.length})`, `Layout Selection (${selectedNodeIds.length})`)}</span>
                   </button>
                   <button type="button" onClick={() => { setMoreOpen(false); optimizeEdgePorts(); }} className={menuItemCls}>
-                    <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> 优化全部连线端口</span>
+                    <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> {t('优化全部连线端口', 'Optimize Edge Ports')}</span>
                   </button>
                   <button type="button" onClick={() => { setMoreOpen(false); cleanupDanglingEdges(); }} className={menuItemCls}>
-                    <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> 拓扑自检与清理</span>
+                    <span className="inline-flex items-center gap-2"><Wand2 size={12} className="text-zinc-400" /> {t('拓扑自检与清理', 'Topology Cleanup')}</span>
                   </button>
                   <div className="h-px bg-white/10 my-1" />
                   <button type="button" onClick={() => { setMoreOpen(false); undoDoc(); }} className={menuItemCls}>
-                    <span className="inline-flex items-center gap-2"><Undo2 size={12} className="text-zinc-400" /> 撤销</span>
+                    <span className="inline-flex items-center gap-2"><Undo2 size={12} className="text-zinc-400" /> {bi('撤销', 'Undo')}</span>
                     <span className="text-[10px] text-zinc-500">Ctrl+Z</span>
                   </button>
                   <button type="button" onClick={() => { setMoreOpen(false); redoDoc(); }} className={menuItemCls}>
-                    <span className="inline-flex items-center gap-2"><Redo2 size={12} className="text-zinc-400" /> 重做</span>
+                    <span className="inline-flex items-center gap-2"><Redo2 size={12} className="text-zinc-400" /> {bi('重做', 'Redo')}</span>
                     <span className="text-[10px] text-zinc-500">Ctrl+Shift+Z</span>
                   </button>
                   <div className="h-px bg-white/10 my-1" />
                 </>
               )}
               <button type="button" onClick={() => { setMoreOpen(false); toggleScenesEnabled(); }} className={menuItemCls}>
-                <span className="inline-flex items-center gap-2"><Clapperboard size={12} className="text-zinc-400" /> {scenesEnabled ? '关闭分镜（纯画图）' : '开启多镜演示模式'}</span>
+                <span className="inline-flex items-center gap-2"><Clapperboard size={12} className="text-zinc-400" /> {scenesEnabled ? t('关闭分镜（纯画图）', 'Disable Scenes (Pure Canvas)') : t('开启多镜演示模式', 'Enable Scenes Mode')}</span>
               </button>
               <button type="button" onClick={() => { setMoreOpen(false); cycleCanvasBg(); }} className={menuItemCls}>
-                <span className="inline-flex items-center gap-2"><LayoutGrid size={12} className="text-zinc-400" /> 画布背景：{canvasBg === 'dots' ? '点阵' : canvasBg === 'grid' ? '细网格' : '纯黑'}</span>
+                <span className="inline-flex items-center gap-2"><LayoutGrid size={12} className="text-zinc-400" /> {t('画布背景', 'Canvas BG')}: {canvasBg === 'dots' ? t('点阵', 'Dots') : canvasBg === 'grid' ? t('细网格', 'Grid') : t('纯黑', 'Solid')}</span>
               </button>
               <button type="button" onClick={() => { setMoreOpen(false); toggleZenMode(); }} className={menuItemCls}>
-                <span className="inline-flex items-center gap-2"><Minimize2 size={12} className="text-zinc-400" /> {zenMode ? '退出禅模式' : '禅模式纯净画布'}</span>
+                <span className="inline-flex items-center gap-2"><Minimize2 size={12} className="text-zinc-400" /> {zenMode ? t('退出禅模式', 'Exit Zen Mode') : t('禅模式纯净画布', 'Zen Mode')}</span>
                 <span className="text-[10px] text-zinc-500">Alt+Z</span>
               </button>
               <button type="button" onClick={() => { setMoreOpen(false); toggleFullscreen(); }} className={menuItemCls}>
-                <span className="inline-flex items-center gap-2">{isFullscreen ? <Minimize2 size={12} className="text-zinc-400" /> : <Maximize2 size={12} className="text-zinc-400" />} {isFullscreen ? '退出全屏' : '全屏演示'}</span>
+                <span className="inline-flex items-center gap-2">{isFullscreen ? <Minimize2 size={12} className="text-zinc-400" /> : <Maximize2 size={12} className="text-zinc-400" />} {isFullscreen ? t('退出全屏', 'Exit Fullscreen') : t('全屏演示', 'Fullscreen')}</span>
                 <span className="text-[10px] text-zinc-500">F</span>
               </button>
               <div className="h-px bg-white/10 my-1" />
               <button type="button" onClick={() => { setMoreOpen(false); onOpenPalette(); }} className={menuItemCls}>
-                <span className="inline-flex items-center gap-2"><Search size={12} className="text-zinc-400" /> 全局搜索与命令</span>
+                <span className="inline-flex items-center gap-2"><Search size={12} className="text-zinc-400" /> {t('全局搜索与命令', 'Command Palette')}</span>
                 <span className="text-[10px] text-zinc-500">Ctrl+K</span>
               </button>
               <button type="button" onClick={() => { setMoreOpen(false); onOpenShortcuts(); }} className={menuItemCls}>
-                <span className="inline-flex items-center gap-2"><Keyboard size={12} className="text-zinc-400" /> 快捷键总览</span>
+                <span className="inline-flex items-center gap-2"><Keyboard size={12} className="text-zinc-400" /> {t('快捷键总览', 'Keyboard Shortcuts')}</span>
                 <span className="text-[10px] text-zinc-500">?</span>
               </button>
             </div>

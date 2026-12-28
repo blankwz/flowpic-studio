@@ -16,6 +16,8 @@ import { exportJSON, exportWorkspaceBackup } from '../engine/exporter';
 import { parseMermaidToFlowPic } from '../engine/mermaid';
 import { parseFlowPicJSON, type FlowPicDocument } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
+import { useI18n } from '../i18n';
+import { LocaleSwitcher } from './LocaleSwitcher';
 
 const MiniTopologyPreview: React.FC<{ doc: FlowPicDocument }> = ({ doc }) => {
   const patternId = useId();
@@ -100,18 +102,19 @@ const MiniTopologyPreview: React.FC<{ doc: FlowPicDocument }> = ({ doc }) => {
   );
 };
 
-function formatRelativeTime(ts: number): string {
+function formatRelativeTime(ts: number, isEn: boolean): string {
   const diff = Math.max(0, Date.now() - ts);
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return '刚刚';
-  if (mins < 60) return `${mins} 分钟前`;
+  if (mins < 1) return isEn ? 'Just now' : '刚刚';
+  if (mins < 60) return isEn ? `${mins}m ago` : `${mins} 分钟前`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs} 小时前`;
+  if (hrs < 24) return isEn ? `${hrs}h ago` : `${hrs} 小时前`;
   const days = Math.floor(hrs / 24);
-  return `${days} 天前`;
+  return isEn ? `${days}d ago` : `${days} 天前`;
 }
 
 export const HomeView: React.FC = () => {
+  const { locale, t, bi } = useI18n();
   const {
     projects,
     openProject,
@@ -259,26 +262,27 @@ export const HomeView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
+          <LocaleSwitcher />
           <div className="relative hidden sm:block">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索项目..."
+              placeholder={t('搜索项目...', 'Search projects...')}
               className="w-52 rounded-lg border border-white/10 bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-white/30"
             />
           </div>
 
           <button
             type="button"
-            title="打包导出全部项目备份"
+            title={t('打包导出全部项目备份', 'Export all projects backup')}
             onClick={() => {
               exportWorkspaceBackup(projects);
-              notify(`已导出全库备份（共 ${projects.length} 个项目）`);
+              notify(t(`已导出全库备份（共 ${projects.length} 个项目）`, `Exported workspace backup (${projects.length} projects)`));
             }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
           >
-            <Download size={13} /> 导出全库备份
+            <Download size={13} /> {t('导出全库备份', 'Backup All')}
           </button>
 
           <button
@@ -286,7 +290,7 @@ export const HomeView: React.FC = () => {
             onClick={() => fileRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
           >
-            <Upload size={13} /> 导入 JSON
+            <Upload size={13} /> {t('导入 JSON', 'Import JSON')}
           </button>
           <input ref={fileRef} type="file" accept=".json,.flowpic.json" className="hidden" onChange={handleImportFile} />
 
@@ -295,7 +299,7 @@ export const HomeView: React.FC = () => {
             onClick={() => createProject('blank')}
             className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-3.5 py-1.5 text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
           >
-            <Plus size={14} /> 新建空白画布
+            <Plus size={14} /> {t('新建空白画布', 'New Blank Canvas')}
           </button>
         </div>
       </header>
@@ -307,7 +311,7 @@ export const HomeView: React.FC = () => {
           <section className="flex flex-col gap-3.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <h1 className="text-sm font-semibold text-white tracking-tight">我的画布项目</h1>
+                <h1 className="text-sm font-semibold text-white tracking-tight">{bi('我的画布项目', 'My Projects')}</h1>
                 <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-[11px] text-zinc-400 tabular-nums">
                   {filteredProjects.length}
                 </span>
@@ -315,9 +319,9 @@ export const HomeView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <div className="inline-flex items-center rounded-lg border border-white/10 bg-[#121216] p-0.5 text-[11px]">
                   {([
-                    ['updated', '最近修改'],
-                    ['title', '按名称'],
-                    ['size', '按规模'],
+                    ['updated', t('最近修改', 'Recent')],
+                    ['title', t('按名称', 'Name')],
+                    ['size', t('按规模', 'Size')],
                   ] as const).map(([key, label]) => (
                     <button
                       key={key}
@@ -331,19 +335,19 @@ export const HomeView: React.FC = () => {
                     </button>
                   ))}
                 </div>
-                <span className="hidden md:inline text-[11px] text-zinc-500">本地 IndexedDB 自动持久化保存</span>
+                <span className="hidden md:inline text-[11px] text-zinc-500">{t('本地 IndexedDB 自动持久化保存', 'Auto-saved to local IndexedDB')}</span>
               </div>
             </div>
 
             {filteredProjects.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-white/12 bg-[#101014]/60 py-14 text-center flex flex-col items-center gap-3">
-                <p className="text-xs text-zinc-400">没有找到匹配的画布项目</p>
+                <p className="text-xs text-zinc-400">{t('没有找到匹配的画布项目', 'No matching projects found')}</p>
                 <button
                   type="button"
                   onClick={() => createProject('blank')}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-white text-[#09090b] px-3 py-1.5 text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
                 >
-                  <Plus size={13} /> 立即新建空白画布
+                  <Plus size={13} /> {t('立即新建空白画布', 'Create Blank Canvas')}
                 </button>
               </div>
             ) : (
@@ -367,7 +371,7 @@ export const HomeView: React.FC = () => {
                       >
                         <button
                           type="button"
-                          title="重命名"
+                          title={t('重命名', 'Rename')}
                           onClick={() => {
                             setRenamingId(p.id);
                             setRenameVal(p.doc.title);
@@ -378,7 +382,7 @@ export const HomeView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          title="复制项目"
+                          title={t('复制项目', 'Duplicate')}
                           onClick={() => duplicateProject(p.id)}
                           className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
                         >
@@ -386,10 +390,10 @@ export const HomeView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          title="导出 JSON"
+                          title={t('导出 JSON', 'Export JSON')}
                           onClick={() => {
                             exportJSON(p.doc);
-                            notify('已导出 .flowpic.json');
+                            notify(t('已导出 .flowpic.json', 'Exported .flowpic.json'));
                           }}
                           className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
                         >
@@ -398,7 +402,7 @@ export const HomeView: React.FC = () => {
                         {projects.length > 1 && (
                           <button
                             type="button"
-                            title="删除项目"
+                            title={t('删除项目', 'Delete')}
                             onClick={() => deleteProject(p.id)}
                             className="p-1 rounded text-zinc-400 hover:text-red-300 hover:bg-red-500/15 cursor-pointer"
                           >
@@ -426,9 +430,9 @@ export const HomeView: React.FC = () => {
                             <div className="text-[13.5px] font-semibold text-zinc-100 truncate">{p.doc.title}</div>
                           )}
                           <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-400">
-                            <span>{p.doc.nodes.length} 节点</span>
-                            {subCount > 0 && <span>· {subCount} 子画布</span>}
-                            <span>· {formatRelativeTime(p.updatedAt)}</span>
+                            <span>{t(`${p.doc.nodes.length} 节点`, `${p.doc.nodes.length} nodes`)}</span>
+                            {subCount > 0 && <span>· {t(`${subCount} 子画布`, `${subCount} sub`)}</span>}
+                            <span>· {formatRelativeTime(p.updatedAt, locale === 'en')}</span>
                           </div>
                         </div>
 
@@ -439,7 +443,7 @@ export const HomeView: React.FC = () => {
                               : 'border-white/8 bg-white/[0.02] text-zinc-400'
                           }`}
                         >
-                          {scenesOn ? `${p.doc.scenes.length} 分镜` : '纯画图'}
+                          {scenesOn ? t(`${p.doc.scenes.length} 分镜`, `${p.doc.scenes.length} scenes`) : t('纯画图', 'Diagram')}
                         </span>
                       </div>
                     </div>
@@ -453,13 +457,13 @@ export const HomeView: React.FC = () => {
           <section className="flex flex-col gap-3.5 pb-6">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-white tracking-tight">从模板快速创建</h2>
+                <h2 className="text-sm font-semibold text-white tracking-tight">{bi('从模板快速创建', 'Quick Start Templates')}</h2>
               </div>
               <div className="inline-flex rounded-lg border border-white/10 bg-[#121216] p-0.5 text-[11px]">
                 {([
-                  ['all', '全部模板'],
-                  ['diagram', '纯画图'],
-                  ['present', '分镜演示'],
+                  ['all', t('全部模板', 'All')],
+                  ['diagram', t('纯画图', 'Diagram')],
+                  ['present', t('分镜演示', 'Scenes')],
                 ] as const).map(([k, label]) => (
                   <button
                     key={k}

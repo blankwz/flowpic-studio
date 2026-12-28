@@ -44,9 +44,10 @@ export function exportMermaidFile(doc: FlowPicDocument) {
 
 export async function copyMermaidToClipboard(doc: FlowPicDocument): Promise<string> {
   const code = exportToMermaid(doc);
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(code);
+  if (!navigator.clipboard?.writeText) {
+    throw new Error('当前浏览器不支持剪贴板写入');
   }
+  await navigator.clipboard.writeText(code);
   return code;
 }
 
@@ -177,7 +178,12 @@ export async function exportStageSVG(
 ) {
   const dataUrl = await toSvg(stageElement, buildExportOptions(doc, sceneIdx, 1));
   const commaIdx = dataUrl.indexOf(',');
-  const raw = commaIdx >= 0 ? decodeURIComponent(dataUrl.slice(commaIdx + 1)) : dataUrl;
+  let raw = dataUrl;
+  if (commaIdx >= 0) {
+    const header = dataUrl.slice(0, commaIdx).toLowerCase();
+    const body = dataUrl.slice(commaIdx + 1);
+    raw = header.includes(';base64') ? atob(body) : decodeURIComponent(body);
+  }
   const blob = new Blob([raw], { type: 'image/svg+xml;charset=utf-8' });
   downloadBlob(blob, `${slug(title)}_${slug(sceneLabel)}.svg`);
 }
@@ -197,11 +203,22 @@ export async function startPresentationRecording(
     audio: false,
   });
 
-  const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-    ? 'video/webm;codecs=vp9'
-    : 'video/webm';
+  const preferredTypes = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const supportedMime =
+    typeof MediaRecorder.isTypeSupported === 'function'
+      ? preferredTypes.find((t) => MediaRecorder.isTypeSupported(t))
+      : undefined;
 
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
+  let recorder: MediaRecorder;
+  try {
+    recorder = supportedMime
+      ? new MediaRecorder(stream, { mimeType: supportedMime, videoBitsPerSecond: 6_000_000 })
+      : new MediaRecorder(stream);
+  } catch (err) {
+    stream.getTracks().forEach((t) => t.stop());
+    throw err;
+  }
+  const resolvedMime = recorder.mimeType || supportedMime || 'video/webm';
   const chunks: BlobPart[] = [];
 
   recorder.ondataavailable = (ev) => {
@@ -211,7 +228,7 @@ export async function startPresentationRecording(
   recorder.onstop = () => {
     stream.getTracks().forEach((t) => t.stop());
     if (chunks.length > 0) {
-      const blob = new Blob(chunks, { type: mimeType });
+      const blob = new Blob(chunks, { type: resolvedMime });
       downloadBlob(blob, `${slug(title)}_demo.webm`);
     }
     onStop();
@@ -222,7 +239,12 @@ export async function startPresentationRecording(
     if (recorder.state !== 'inactive') recorder.stop();
   });
 
-  recorder.start(250);
+  try {
+    recorder.start(250);
+  } catch (err) {
+    stream.getTracks().forEach((t) => t.stop());
+    throw err;
+  }
   return {
     stop: () => {
       if (recorder.state !== 'inactive') recorder.stop();
@@ -235,7 +257,11 @@ export async function startPresentationRecording(
  * supporting all 7 node types, border styles, accent colors, curves, and markers.
  */
 export function exportStandaloneHTML(doc: FlowPicDocument) {
-  const safeJson = JSON.stringify(doc).replace(/<\/script>/gi, '<\\/script>');
+  const safeJson = JSON.stringify(doc)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
   const safeTitle = String(doc.title || 'FlowPic').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -309,12 +335,12 @@ export function exportStandaloneHTML(doc: FlowPicDocument) {
 <script>
 const ROOT_DOC = ${safeJson};
 const PAL = {
-  neutral:{b:'rgba(255,255,255,0.12)',f:'rgba(255,255,255,0.88)',p:'#ffffff',e:'rgba(255,255,255,0.34)'},
-  sky:{b:'rgba(56,189,248,0.35)',f:'rgba(56,189,248,0.92)',p:'#38bdf8',e:'rgba(56,189,248,0.55)'},
-  emerald:{b:'rgba(52,211,153,0.35)',f:'rgba(52,211,153,0.92)',p:'#34d399',e:'rgba(52,211,153,0.55)'},
-  amber:{b:'rgba(251,191,36,0.35)',f:'rgba(251,191,36,0.92)',p:'#fbbf24',e:'rgba(251,191,36,0.55)'},
-  rose:{b:'rgba(251,113,133,0.35)',f:'rgba(251,113,133,0.92)',p:'#fb7185',e:'rgba(251,113,133,0.55)'},
-  violet:{b:'rgba(167,139,250,0.35)',f:'rgba(167,139,250,0.92)',p:'#a78bfa',e:'rgba(167,139,250,0.55)'}
+  neutral:{b:'rgba(255,255,255,0.16)',sb:'rgba(255,255,255,0.40)',f:'rgba(255,255,255,0.92)',g:'rgba(255,255,255,0.28)',t:'',tg:'rgba(255,255,255,0.015)',p:'#ffffff',e:'rgba(255,255,255,0.34)'},
+  sky:{b:'rgba(56,189,248,0.58)',sb:'rgba(125,211,252,0.82)',f:'rgba(125,211,252,0.96)',g:'rgba(56,189,248,0.42)',t:'rgba(56,189,248,0.14)',tg:'rgba(56,189,248,0.065)',p:'#38bdf8',e:'rgba(56,189,248,0.55)'},
+  emerald:{b:'rgba(52,211,153,0.58)',sb:'rgba(110,231,183,0.82)',f:'rgba(110,231,183,0.96)',g:'rgba(16,185,129,0.42)',t:'rgba(16,185,129,0.14)',tg:'rgba(16,185,129,0.065)',p:'#34d399',e:'rgba(52,211,153,0.55)'},
+  amber:{b:'rgba(251,191,36,0.58)',sb:'rgba(252,211,77,0.82)',f:'rgba(252,211,77,0.96)',g:'rgba(245,158,11,0.42)',t:'rgba(245,158,11,0.14)',tg:'rgba(245,158,11,0.065)',p:'#fbbf24',e:'rgba(251,191,36,0.55)'},
+  rose:{b:'rgba(251,113,133,0.58)',sb:'rgba(253,164,175,0.82)',f:'rgba(253,164,175,0.96)',g:'rgba(244,63,94,0.42)',t:'rgba(244,63,94,0.14)',tg:'rgba(244,63,94,0.065)',p:'#fb7185',e:'rgba(251,113,133,0.55)'},
+  violet:{b:'rgba(167,139,250,0.58)',sb:'rgba(196,181,253,0.82)',f:'rgba(196,181,253,0.96)',g:'rgba(139,92,246,0.44)',t:'rgba(139,92,246,0.15)',tg:'rgba(139,92,246,0.07)',p:'#a78bfa',e:'rgba(167,139,250,0.55)'}
 };
 const stack = [{ doc: ROOT_DOC, idx: 0 }];
 let DOC = ROOT_DOC, idx = 0, playing = true, prog = 0, last = performance.now(), pulses = [];
@@ -416,9 +442,20 @@ function render() {
     });
     map.set(n.id, e);
     const pal = PAL[e.accent||'neutral']||PAL.neutral;
-    const bc = e.vis==='focus'?pal.f:pal.b;
     const bs = e.borderStyle||(e.type==='group'?'dashed':'solid');
-    const st = 'border:'+(bs==='double'?'3px double ':'1px '+(bs==='glow'?'solid ':bs+' '))+bc+';'+(bs==='glow'?'box-shadow:0 0 22px '+pal.b+';':'');
+    const isPat = bs==='dashed'||bs==='dotted'||bs==='double';
+    const bc = bs==='glow'?pal.f:(e.vis==='focus'?pal.f:(isPat?pal.sb:pal.b));
+    const bw = bs==='dotted'?'2.5px':(bs==='dashed'||bs==='double'?'2px':'1.5px');
+    const cssBs = bs==='dashed'?'dashed':(bs==='dotted'?'dotted':'solid');
+    const sh = bs==='double'
+      ? 'box-shadow:inset 0 0 0 3px #09090b,inset 0 0 0 5px '+(e.vis==='focus'?pal.f:pal.sb)+',0 6px 24px rgba(0,0,0,0.48);'
+      : bs==='glow'
+        ? 'box-shadow:0 0 0 1px '+pal.f+',0 0 18px '+pal.g+',0 0 38px '+pal.g+';'
+        : '';
+    const bg = (e.accent&&e.accent!=='neutral')
+      ? (e.type==='group' ? 'background-color:'+pal.tg+';' : 'background-image:linear-gradient(135deg,'+pal.t+' 0%,rgba(19,19,22,0) 76%);')
+      : '';
+    const st = 'border:'+bw+' '+cssBs+' '+bc+';'+sh+bg;
     let d = doms.get(n.id); if(!d){ d = document.createElement('div'); nds.appendChild(d); doms.set(n.id, d); }
     d.className = 'nd ' + e.vis;
     d.style.left=e.x+'px'; d.style.top=e.y+'px'; d.style.width=e.w+'px'; d.style.height=e.h+'px';

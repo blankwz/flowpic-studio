@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -205,7 +206,11 @@ func handleMagpieProxy(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(fmt.Sprintf(`{"error":{"message":"无法连接本地 Magpie (%s): %s"}}`, parsed.Host, err.Error())))
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]string{
+				"message": fmt.Sprintf("无法连接本地 Magpie (%s): %s", parsed.Host, err.Error()),
+			},
+		})
 		return
 	}
 	defer resp.Body.Close()
@@ -222,7 +227,9 @@ func handleMagpieProxy(w http.ResponseWriter, r *http.Request) {
 		for {
 			n, readErr := resp.Body.Read(buf)
 			if n > 0 {
-				_, _ = w.Write(buf[:n])
+				if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+					break
+				}
 				flusher.Flush()
 			}
 			if readErr != nil {
@@ -295,14 +302,17 @@ func buildHandler(tracker *lifecycleTracker) http.Handler {
 		}
 
 		if f, err := sub.Open(cleanPath); err == nil {
+			stat, statErr := f.Stat()
 			_ = f.Close()
-			if ext := strings.ToLower(filepath.Ext(cleanPath)); ext == ".js" || ext == ".mjs" {
-				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-			} else if ext == ".css" {
-				w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			if statErr == nil && !stat.IsDir() {
+				if ext := strings.ToLower(filepath.Ext(cleanPath)); ext == ".js" || ext == ".mjs" {
+					w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+				} else if ext == ".css" {
+					w.Header().Set("Content-Type", "text/css; charset=utf-8")
+				}
+				fileServer.ServeHTTP(w, r)
+				return
 			}
-			fileServer.ServeHTTP(w, r)
-			return
 		}
 
 		// SPA fallback

@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Map as MapIcon, X } from 'lucide-react';
 import { STAGE_H, STAGE_W, resolveEffectiveNode } from '../engine/layout';
 import { useFlowStore } from '../store/useFlowStore';
+import { useI18n } from '../i18n';
 
 const MINI_W = 168;
 const MINI_H = 104;
@@ -17,6 +18,7 @@ const MINI_ACCENT: Record<string, string> = {
 
 export const Minimap: React.FC = () => {
   const { doc, sceneIdx, mode, zenMode, panX, panY, zoom, setViewport } = useFlowStore();
+  const { t } = useI18n();
   const [open, setOpen] = useState(true);
   const draggingRef = useRef(false);
 
@@ -67,14 +69,15 @@ export const Minimap: React.FC = () => {
     return (
       <button
         type="button"
-        title="展开无限画布小地图"
+        title={t('展开无限画布小地图', 'Show Canvas Minimap')}
         onClick={(e) => {
           e.stopPropagation();
           setOpen(true);
         }}
+        onWheel={(e) => e.stopPropagation()}
         className="absolute right-4 bottom-14 z-30 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#121216]/90 px-2 py-1 text-[11px] text-zinc-400 hover:text-white backdrop-blur-md cursor-pointer"
       >
-        <MapIcon size={12} /> 小地图
+        <MapIcon size={12} /> {t('小地图', 'Minimap')}
       </button>
     );
   }
@@ -128,10 +131,11 @@ export const Minimap: React.FC = () => {
     <div
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
       className="absolute right-4 bottom-14 z-30 rounded-xl border border-white/12 bg-[#101014]/92 shadow-2xl backdrop-blur-xl overflow-hidden"
     >
       <div className="px-2 py-1 border-b border-white/[0.06] flex items-center justify-between text-[10px] text-zinc-400">
-        <span className="inline-flex items-center gap-1"><MapIcon size={10} /> 缩略导航 · {Math.round(zoom * 100)}%</span>
+        <span className="inline-flex items-center gap-1"><MapIcon size={10} /> {t('缩略导航', 'Minimap')} · {Math.round(zoom * 100)}%</span>
         <button type="button" onClick={() => setOpen(false)} className="text-zinc-500 hover:text-white cursor-pointer">
           <X size={11} />
         </button>

@@ -17,8 +17,8 @@ export function getDefaultNodeSize(node: FlowNode): { w: number; h: number } {
   if (node.type === 'subcanvas') return { w: node.w ?? 292, h: node.h ?? 76 };
   if (node.type === 'grid-group') {
     const count = node.items?.length ?? 3;
-    const cols = node.cols ?? Math.min(count, 4);
-    const rows = Math.max(1, Math.ceil(count / cols));
+    const cols = Math.max(1, node.cols ?? Math.min(Math.max(1, count), 4));
+    const rows = Math.max(1, Math.ceil(Math.max(1, count) / cols));
     const defaultW = Math.min(1080, Math.max(460, cols * 136 + 48));
     const defaultH = rows === 1 ? 114 : rows * 72 + 46;
     return { w: node.w ?? defaultW, h: node.h ?? defaultH };

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { FlowPicDocument } from '../schema/flowpic';
 import { useFlowStore, type NavCrumb } from '../store/useFlowStore';
+import { useI18n } from '../i18n';
 import {
   copyMermaidToClipboard,
   copyStagePNGToClipboard,
@@ -94,6 +95,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     zenMode,
     notify,
   } = useFlowStore();
+  const { t } = useI18n();
 
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
@@ -487,6 +489,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   if (!open) return null;
 
+  const safeActiveIdx = filtered.length > 0 ? Math.min(activeIdx, filtered.length - 1) : 0;
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -496,7 +500,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       setActiveIdx((i) => (filtered.length > 0 ? (i - 1 + filtered.length) % filtered.length : 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      filtered[activeIdx]?.run();
+      filtered[safeActiveIdx]?.run();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
@@ -504,7 +508,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   };
 
   const groupLabel = (g: PaletteItem['group']) =>
-    g === 'nodes' ? '节点定位（含所有嵌套子画布）' : g === 'scenes' ? '演示分镜' : '快捷命令';
+    g === 'nodes'
+      ? t('节点定位（含所有嵌套子画布）', 'Nodes (Across All Sub-Canvases)')
+      : g === 'scenes'
+        ? t('演示分镜', 'Scenes')
+        : t('快捷命令', 'Quick Actions');
 
   return (
     <div
@@ -522,7 +530,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索任意层级的节点、分镜或画布命令..."
+            placeholder={t('搜索任意层级的节点、分镜或画布命令...', 'Search nodes, scenes, or commands...')}
             className="flex-1 bg-transparent text-sm text-white placeholder-zinc-500 outline-none"
           />
           <kbd className="rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
@@ -532,12 +540,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         <div className="max-h-[54vh] overflow-y-auto p-2 flex flex-col gap-0.5">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-xs text-zinc-500">未找到匹配的节点或命令</div>
+            <div className="py-10 text-center text-xs text-zinc-500">{t('未找到匹配的节点或命令', 'No matching nodes or commands')}</div>
           ) : (
             filtered.map((item, idx) => {
               const prevGroup = idx > 0 ? filtered[idx - 1].group : null;
               const showHeader = item.group !== prevGroup;
-              const active = idx === activeIdx;
+              const active = idx === safeActiveIdx;
               return (
                 <React.Fragment key={item.id}>
                   {showHeader && (
@@ -576,8 +584,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         <div className="px-4 py-2 border-t border-white/[0.06] bg-white/[0.02] flex items-center justify-between text-[10.5px] text-zinc-500">
-          <span>↑↓ 选择 · Enter 跳转执行</span>
-          <span>支持跨子画布递归搜索</span>
+          <span>{t('↑↓ 选择 · Enter 跳转执行', '↑↓ Select · Enter Run')}</span>
+          <span>{t('支持跨子画布递归搜索', 'Recursive Sub-Canvas Search')}</span>
         </div>
       </div>
     </div>

@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Hand, Image as ImageIcon, Lock, Maximize2, Minimize2, Minus, MousePointer2, Plus } from 'lucide-react';
+import { ArrowUpRight, Eye, Hand, Image as ImageIcon, Lock, Maximize2, Minimize2, Minus, MousePointer2, Plus } from 'lucide-react';
 import { STAGE_H, STAGE_W, resolveEffectiveNode, resolveSceneCamera } from '../engine/layout';
 import { buildEdgePath, getPortCoord, type Point } from '../engine/router';
 import { compressImageFile } from '../engine/imageCompress';
 import { parseMermaidToFlowPic } from '../engine/mermaid';
 import { parseFlowPicJSON } from '../schema/flowpic';
 import { useFlowStore } from '../store/useFlowStore';
+import { useI18n } from '../i18n';
 import type { BorderStyle, EffectiveNode, FlowEdge, NodeAccent, NodeStatus, NodeType, PortSide } from '../schema/flowpic';
 import { FlowIcon } from './BrandIcons';
 import { ContextMenu, type ContextMenuTarget } from './ContextMenu';
@@ -18,13 +19,76 @@ const MORPH_TRANSITION = {
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
-const ACCENT_HEX: Record<NodeAccent, { border: string; focus: string; glow: string; edge: string; edgeActive: string; pulse: string }> = {
-  neutral: { border: 'rgba(255,255,255,0.10)', focus: 'rgba(255,255,255,0.88)', glow: 'rgba(255,255,255,0.14)', edge: 'rgba(255,255,255,0.20)', edgeActive: 'rgba(255,255,255,0.48)', pulse: '#f4f4f5' },
-  sky: { border: 'rgba(125,211,252,0.20)', focus: 'rgba(125,211,252,0.78)', glow: 'rgba(56,189,248,0.18)', edge: 'rgba(125,211,252,0.28)', edgeActive: 'rgba(125,211,252,0.72)', pulse: '#7dd3fc' },
-  emerald: { border: 'rgba(110,231,183,0.20)', focus: 'rgba(110,231,183,0.78)', glow: 'rgba(52,211,153,0.18)', edge: 'rgba(110,231,183,0.28)', edgeActive: 'rgba(110,231,183,0.72)', pulse: '#6ee7b7' },
-  amber: { border: 'rgba(252,211,77,0.20)', focus: 'rgba(252,211,77,0.78)', glow: 'rgba(251,191,36,0.18)', edge: 'rgba(252,211,77,0.28)', edgeActive: 'rgba(252,211,77,0.72)', pulse: '#fcd34d' },
-  rose: { border: 'rgba(253,164,175,0.20)', focus: 'rgba(253,164,175,0.78)', glow: 'rgba(251,113,133,0.18)', edge: 'rgba(253,164,175,0.28)', edgeActive: 'rgba(253,164,175,0.72)', pulse: '#fda4af' },
-  violet: { border: 'rgba(196,181,253,0.20)', focus: 'rgba(196,181,253,0.78)', glow: 'rgba(167,139,250,0.18)', edge: 'rgba(196,181,253,0.28)', edgeActive: 'rgba(196,181,253,0.72)', pulse: '#c4b5fd' },
+const ACCENT_HEX: Record<
+  NodeAccent,
+  { border: string; strongBorder: string; focus: string; glow: string; tint: string; tintGroup: string; edge: string; edgeActive: string; pulse: string }
+> = {
+  neutral: {
+    border: 'rgba(255,255,255,0.16)',
+    strongBorder: 'rgba(255,255,255,0.40)',
+    focus: 'rgba(255,255,255,0.92)',
+    glow: 'rgba(255,255,255,0.28)',
+    tint: 'transparent',
+    tintGroup: 'rgba(255,255,255,0.015)',
+    edge: 'rgba(255,255,255,0.22)',
+    edgeActive: 'rgba(255,255,255,0.52)',
+    pulse: '#f4f4f5',
+  },
+  sky: {
+    border: 'rgba(56,189,248,0.58)',
+    strongBorder: 'rgba(125,211,252,0.82)',
+    focus: 'rgba(125,211,252,0.96)',
+    glow: 'rgba(56,189,248,0.42)',
+    tint: 'rgba(56,189,248,0.14)',
+    tintGroup: 'rgba(56,189,248,0.065)',
+    edge: 'rgba(125,211,252,0.38)',
+    edgeActive: 'rgba(125,211,252,0.82)',
+    pulse: '#7dd3fc',
+  },
+  emerald: {
+    border: 'rgba(52,211,153,0.58)',
+    strongBorder: 'rgba(110,231,183,0.82)',
+    focus: 'rgba(110,231,183,0.96)',
+    glow: 'rgba(16,185,129,0.42)',
+    tint: 'rgba(16,185,129,0.14)',
+    tintGroup: 'rgba(16,185,129,0.065)',
+    edge: 'rgba(110,231,183,0.38)',
+    edgeActive: 'rgba(110,231,183,0.82)',
+    pulse: '#6ee7b7',
+  },
+  amber: {
+    border: 'rgba(251,191,36,0.58)',
+    strongBorder: 'rgba(252,211,77,0.82)',
+    focus: 'rgba(252,211,77,0.96)',
+    glow: 'rgba(245,158,11,0.42)',
+    tint: 'rgba(245,158,11,0.14)',
+    tintGroup: 'rgba(245,158,11,0.065)',
+    edge: 'rgba(252,211,77,0.38)',
+    edgeActive: 'rgba(252,211,77,0.82)',
+    pulse: '#fcd34d',
+  },
+  rose: {
+    border: 'rgba(251,113,133,0.58)',
+    strongBorder: 'rgba(253,164,175,0.82)',
+    focus: 'rgba(253,164,175,0.96)',
+    glow: 'rgba(244,63,94,0.42)',
+    tint: 'rgba(244,63,94,0.14)',
+    tintGroup: 'rgba(244,63,94,0.065)',
+    edge: 'rgba(253,164,175,0.38)',
+    edgeActive: 'rgba(253,164,175,0.82)',
+    pulse: '#fda4af',
+  },
+  violet: {
+    border: 'rgba(167,139,250,0.58)',
+    strongBorder: 'rgba(196,181,253,0.82)',
+    focus: 'rgba(196,181,253,0.96)',
+    glow: 'rgba(139,92,246,0.44)',
+    tint: 'rgba(139,92,246,0.15)',
+    tintGroup: 'rgba(139,92,246,0.07)',
+    edge: 'rgba(196,181,253,0.38)',
+    edgeActive: 'rgba(196,181,253,0.82)',
+    pulse: '#c4b5fd',
+  },
 };
 
 const STATUS_DOT_CLS: Record<NodeStatus, string> = {
@@ -37,24 +101,56 @@ const STATUS_DOT_CLS: Record<NodeStatus, string> = {
 
 function getFrameInlineStyle(accent: NodeAccent, borderStyle: BorderStyle, isFocus: boolean, isGroup = false): React.CSSProperties {
   const pal = ACCENT_HEX[accent] ?? ACCENT_HEX.neutral;
-  const color = isFocus ? pal.focus : pal.border;
+  const isPatterned = borderStyle === 'dashed' || borderStyle === 'dotted' || borderStyle === 'double';
+  const color =
+    borderStyle === 'glow'
+      ? pal.focus
+      : isFocus
+        ? pal.focus
+        : isPatterned
+          ? pal.strongBorder
+          : pal.border;
+
   const cssBorderStyle: React.CSSProperties['borderStyle'] =
     borderStyle === 'dashed' ? 'dashed' : borderStyle === 'dotted' ? 'dotted' : 'solid';
 
+  const borderWidth =
+    borderStyle === 'dotted'
+      ? '2.5px'
+      : borderStyle === 'dashed' || borderStyle === 'double'
+        ? '2px'
+        : '1.5px';
+
   const baseShadow = isGroup
     ? 'none'
-    : 'inset 0 1px 0 rgba(255,255,255,0.045), 0 4px 18px rgba(0,0,0,0.38)';
+    : 'inset 0 1px 0 rgba(255,255,255,0.06), 0 4px 18px rgba(0,0,0,0.42)';
 
   let boxShadow = baseShadow;
   if (borderStyle === 'double') {
-    boxShadow = `inset 0 0 0 3px #09090b, inset 0 0 0 4px ${isFocus ? pal.focus : 'rgba(255,255,255,0.14)'}, 0 6px 24px rgba(0,0,0,0.45)`;
+    const innerColor = isFocus ? pal.focus : pal.strongBorder;
+    boxShadow = `inset 0 0 0 3px #09090b, inset 0 0 0 5px ${innerColor}, 0 6px 24px rgba(0,0,0,0.48)`;
   } else if (borderStyle === 'glow') {
-    boxShadow = `inset 0 1px 0 rgba(255,255,255,0.06), 0 0 0 1px ${pal.glow}, 0 0 22px ${pal.glow}, 0 8px 28px rgba(0,0,0,0.52)`;
+    boxShadow = `inset 0 1px 0 rgba(255,255,255,0.12), 0 0 0 1px ${pal.focus}, 0 0 18px ${pal.glow}, 0 0 38px ${pal.glow}, 0 8px 28px rgba(0,0,0,0.55)`;
   } else if (isFocus && !isGroup) {
-    boxShadow = `inset 0 1px 0 rgba(255,255,255,0.07), 0 0 0 1px ${pal.glow}, 0 10px 34px rgba(0,0,0,0.62)`;
+    boxShadow = `inset 0 1px 0 rgba(255,255,255,0.1), 0 0 0 1px ${pal.glow}, 0 10px 34px rgba(0,0,0,0.62)`;
   }
 
-  return { borderColor: color, borderStyle: cssBorderStyle, borderWidth: '1px', boxShadow };
+  const style: React.CSSProperties = {
+    borderColor: color,
+    borderStyle: cssBorderStyle,
+    borderWidth,
+    boxShadow,
+  };
+
+  if (accent !== 'neutral') {
+    if (isGroup) {
+      style.backgroundColor = pal.tintGroup;
+    } else {
+      style.backgroundImage = `linear-gradient(135deg, ${pal.tint} 0%, rgba(19,19,22,0) 76%)`;
+    }
+  }
+
+  return style;
 }
 
 interface StageProps {
@@ -152,8 +248,10 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     reconnectEdge,
     cloneNodesAtOffsets,
     handleConnectClick,
+    showAllHiddenNodesInScene,
     notify,
   } = useFlowStore();
+  const { t } = useI18n();
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -396,9 +494,14 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
 
   // Infinite Canvas Wheel Zoom (centered around cursor, accounting for -24px vertical stage offset)
   const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
     const vp = viewportRef.current;
     if (!vp) return;
+    if (e.deltaY === 0) {
+      if (e.deltaX !== 0) {
+        setViewport(panX - e.deltaX, panY, zoom);
+      }
+      return;
+    }
     const rect = vp.getBoundingClientRect();
     const cursorX = e.clientX - rect.left - rect.width / 2;
     const cursorY = e.clientY - rect.top - (rect.height / 2 - 24);
@@ -673,7 +776,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
     if (!isAltClone) {
       activeIds = activeIds.filter((id) => !effMap.get(id)?.locked);
       if (activeIds.length === 0) {
-        if (isResize || node.locked) notify('节点已锁定（Ctrl+Shift+L 解锁）');
+        if (isResize || node.locked) notify(t('节点已锁定（Ctrl+Shift+L 解锁）', 'Node is locked (Ctrl+Shift+L to unlock)'));
         return;
       }
     }
@@ -1008,20 +1111,45 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
       }`}
     >
       <BatchToolbar />
+      {scenesEnabled && mode === 'edit' && !spotlightBrush && !zenMode && !findOpen && (() => {
+        const hiddenCount = effectiveNodes.filter((n) => n.vis === 'hidden').length;
+        if (hiddenCount === 0) return null;
+        return (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            className="absolute top-3.5 right-4 z-35 inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-[#1a1510]/95 px-3 py-1.5 text-xs text-amber-100 shadow-2xl backdrop-blur-xl"
+          >
+            <Eye size={13} className="text-amber-300" />
+            <span className="text-[11px] tabular-nums">
+              {t(`本镜已隐藏 ${hiddenCount} 个节点`, `${hiddenCount} hidden node(s) in scene`)}
+            </span>
+            <button
+              type="button"
+              onClick={showAllHiddenNodesInScene}
+              className="rounded-full bg-amber-300/20 border border-amber-300/40 px-2.5 py-0.5 text-[10.5px] font-medium text-amber-100 hover:bg-amber-300 hover:text-[#09090b] transition-colors cursor-pointer"
+            >
+              {t('全部取消隐藏', 'Unhide All')}
+            </button>
+          </div>
+        );
+      })()}
       {spotlightBrush && scenesEnabled && mode === 'edit' && (
         <div
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           className="absolute top-3.5 left-1/2 -translate-x-1/2 z-35 inline-flex items-center gap-2 rounded-full border border-sky-400/45 bg-[#101826]/95 px-3 py-1.5 text-xs text-sky-100 shadow-2xl backdrop-blur-xl"
         >
-          <span className="text-[11px] text-sky-300 font-medium pl-1">聚光笔刷</span>
+          <span className="text-[11px] text-sky-300 font-medium pl-1">{t('聚光笔刷', 'Spotlight Brush')}</span>
           <div className="inline-flex items-center rounded-full border border-white/10 bg-black/40 p-0.5 gap-0.5">
             {([
-              ['toggle', '切换主角'],
-              ['focus', '刷为主角'],
-              ['context', '刷为常规'],
-              ['dim', '刷为弱化'],
-              ['hidden', '刷为隐藏'],
+              ['toggle', t('切换主角', 'Toggle')],
+              ['focus', t('刷为主角', 'Focus')],
+              ['context', t('刷为常规', 'Normal')],
+              ['dim', t('刷为弱化', 'Dim')],
+              ['hidden', t('刷为隐藏', 'Hide')],
             ] as const).map(([val, label]) => (
               <button
                 key={val}
@@ -1040,7 +1168,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
             onClick={toggleSpotlightBrush}
             className="rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] text-white hover:bg-white/20 cursor-pointer"
           >
-            完成 (Esc)
+            {t('完成 (Esc)', 'Done (Esc)')}
           </button>
         </div>
       )}
@@ -1054,7 +1182,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
           }}
           className="absolute top-3.5 right-4 z-35 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#121216]/92 px-3 py-1.5 text-[11.5px] text-zinc-200 hover:bg-white hover:text-[#09090b] shadow-xl backdrop-blur-xl transition-colors cursor-pointer"
         >
-          <Minimize2 size={12} /> 退出禅模式 (Alt+Z)
+          <Minimize2 size={12} /> {t('退出禅模式 (Alt+Z)', 'Exit Zen (Alt+Z)')}
         </button>
       )}
 
@@ -1329,13 +1457,13 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                   : 0;
 
               const baseRing = isWireHover || isDropTargetGroup
-                ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
+                ? 'ring-2 ring-sky-400/80 ring-offset-[3px] ring-offset-[#09090b]'
                 : isSource
-                  ? 'ring-2 ring-emerald-400/80 ring-offset-2 ring-offset-[#09090b]'
+                  ? 'ring-2 ring-emerald-400/80 ring-offset-[3px] ring-offset-[#09090b]'
                   : isSelected && mode === 'edit' && !isNudging
-                    ? 'ring-2 ring-sky-400/80 ring-offset-2 ring-offset-[#09090b]'
+                    ? 'ring-2 ring-sky-400/70 ring-offset-[3px] ring-offset-[#09090b]'
                     : isFindMatch
-                      ? 'ring-2 ring-amber-400/90 ring-offset-2 ring-offset-[#09090b]'
+                      ? 'ring-2 ring-amber-400/90 ring-offset-[3px] ring-offset-[#09090b]'
                       : '';
 
               const frameStyle = getFrameInlineStyle(node.accent, node.borderStyle, isFocus, node.type === 'group');
@@ -1428,7 +1556,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                           : 'border border-red-400/40 bg-[#1a1012] text-red-300'
                       }`}
                     >
-                      {node.vis === 'focus' ? '主角' : '本镜隐藏'}
+                      {node.vis === 'focus' ? t('主角', 'Focus') : t('本镜隐藏', 'Hidden')}
                     </span>
                   )}
 
@@ -1835,6 +1963,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
         <div
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           className="absolute top-3.5 right-4 z-45 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#121216]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl text-xs"
         >
           <input
@@ -1853,7 +1982,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
                 setFindQuery('');
               }
             }}
-            placeholder="查找画布节点 (Enter 跳转)..."
+            placeholder={t('查找画布节点 (Enter 跳转)...', 'Find nodes (Enter to jump)...')}
             className="w-44 bg-transparent text-xs text-zinc-100 placeholder-zinc-500 outline-none"
           />
           <span className="text-[10.5px] font-mono text-zinc-400 tabular-nums min-w-[34px] text-center">
@@ -1865,7 +1994,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
             onClick={() => jumpToFindMatch(findIdx - 1)}
             className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-300 hover:bg-white/12 disabled:opacity-30 cursor-pointer"
           >
-            上一个
+            {t('上一个', 'Prev')}
           </button>
           <button
             type="button"
@@ -1873,7 +2002,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
             onClick={() => jumpToFindMatch(findIdx + 1)}
             className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-300 hover:bg-white/12 disabled:opacity-30 cursor-pointer"
           >
-            下一个
+            {t('下一个', 'Next')}
           </button>
           <button
             type="button"
@@ -1883,7 +2012,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive, isNudgin
             }}
             className="px-1.5 py-0.5 rounded text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
           >
-            关闭
+            {t('关闭', 'Close')}
           </button>
         </div>
       )}
