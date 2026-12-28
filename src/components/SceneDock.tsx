@@ -127,7 +127,7 @@ export const SceneDock: React.FC = () => {
       } ${mode === 'present' && idleHidden && !dockHovered ? 'opacity-20 hover:opacity-100' : 'opacity-100'}`}
     >
       <div className="relative overflow-hidden rounded-[14px] border border-white/10 bg-[#111115]/93 px-3 pt-2 pb-2.5 shadow-[0_16px_48px_rgba(0,0,0,0.68)] backdrop-blur-xl flex flex-col items-center gap-2">
-        <div className="flex items-center justify-center gap-0.5 flex-nowrap overflow-x-auto max-w-full no-scrollbar">
+        <div className="flex items-center justify-center gap-0.5 flex-nowrap overflow-x-auto overscroll-contain max-w-full no-scrollbar">
           {doc.scenes.map((sc, i) => {
             const active = i === sceneIdx;
             const isRenaming = mode === 'edit' && editingIdx === i;
@@ -153,7 +153,7 @@ export const SceneDock: React.FC = () => {
                 ) : (
                   <button
                     type="button"
-                    title={mode === 'edit' ? '单击切换分镜，双击原地改名' : sc.label}
+                    title={mode === 'edit' ? t('单击切换分镜，双击原地改名', 'Click to switch, double-click to rename') : sc.label}
                     onClick={() => setSceneIdx(i)}
                     onDoubleClick={() => {
                       if (mode !== 'edit') return;
@@ -172,7 +172,7 @@ export const SceneDock: React.FC = () => {
                   <div className="inline-flex items-center gap-0.5 pr-1.5 border-l border-white/10 pl-1">
                     <button
                       type="button"
-                      title="左移分镜"
+                      title={t('左移分镜', 'Move Left')}
                       disabled={i === 0}
                       onClick={(e) => { e.stopPropagation(); moveScene(-1); }}
                       className="p-0.5 rounded text-zinc-400 hover:bg-white/12 hover:text-white disabled:opacity-25 cursor-pointer"
@@ -181,7 +181,7 @@ export const SceneDock: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      title="右移分镜"
+                      title={t('右移分镜', 'Move Right')}
                       disabled={i === doc.scenes.length - 1}
                       onClick={(e) => { e.stopPropagation(); moveScene(1); }}
                       className="p-0.5 rounded text-zinc-400 hover:bg-white/12 hover:text-white disabled:opacity-25 cursor-pointer"
@@ -190,7 +190,7 @@ export const SceneDock: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      title="复制分镜"
+                      title={t('复制分镜', 'Duplicate Scene')}
                       onClick={(e) => { e.stopPropagation(); duplicateScene(); }}
                       className="p-0.5 rounded text-zinc-400 hover:bg-white/12 hover:text-white cursor-pointer"
                     >
@@ -199,7 +199,7 @@ export const SceneDock: React.FC = () => {
                     {doc.scenes.length > 1 && (
                       <button
                         type="button"
-                        title="删除分镜"
+                        title={t('删除分镜', 'Delete Scene')}
                         onClick={(e) => { e.stopPropagation(); deleteScene(); }}
                         className="p-0.5 rounded text-zinc-400 hover:bg-red-500/20 hover:text-red-300 cursor-pointer"
                       >

@@ -33,15 +33,28 @@ export interface AIConfig {
 
 function loadInitialProjects(): { projects: ProjectEntry[]; activeId: string } {
   try {
-    const raw = localStorage.getItem(PROJECTS_KEY);
-    if (raw) {
-      const list = JSON.parse(raw) as ProjectEntry[];
-      if (Array.isArray(list) && list.length > 0) {
-        const savedActive = localStorage.getItem(ACTIVE_ID_KEY);
-        const active = list.find((p) => p.id === savedActive) ?? list[0];
-        return { projects: list, activeId: active.id };
+      const raw = localStorage.getItem(PROJECTS_KEY);
+      if (raw) {
+        const parsedList = JSON.parse(raw) as unknown;
+        const list = Array.isArray(parsedList)
+          ? parsedList.filter(
+              (p): p is ProjectEntry =>
+                Boolean(
+                  p &&
+                    typeof p === 'object' &&
+                    typeof (p as ProjectEntry).id === 'string' &&
+                    (p as ProjectEntry).doc &&
+                    Array.isArray((p as ProjectEntry).doc.nodes) &&
+                    Array.isArray((p as ProjectEntry).doc.scenes)
+                )
+            )
+          : [];
+        if (list.length > 0) {
+          const savedActive = localStorage.getItem(ACTIVE_ID_KEY);
+          const active = list.find((p) => p.id === savedActive) ?? list[0];
+          return { projects: list, activeId: active.id };
+        }
       }
-    }
     const legacy = localStorage.getItem(LEGACY_DOC_KEY);
     if (legacy) {
       const parsed = JSON.parse(legacy) as FlowPicDocument;
@@ -1933,6 +1946,7 @@ export const useFlowStore = create<FlowState>()(
         const copy: FlowNode = {
           ...JSON.parse(JSON.stringify(orig)),
           id: newId,
+          locked: false,
           title: `${orig.title} 副本`,
           x: (orig.x ?? 400) + 32,
           y: (orig.y ?? 200) + 32,

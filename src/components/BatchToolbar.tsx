@@ -132,46 +132,46 @@ export const BatchToolbar: React.FC = () => {
       </button>
       <button
         type="button"
-        title="以首选项为准统一选中节点宽度"
+        title={t('以首选项为准统一选中节点宽度', 'Match width to first selected node')}
         onClick={() => matchSelectedNodesSize('w')}
         className="px-1.5 py-1 rounded-md text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
       >
-        等宽
+        {t('等宽', 'Same W')}
       </button>
       <button
         type="button"
-        title="以首选项为准统一选中节点高度"
+        title={t('以首选项为准统一选中节点高度', 'Match height to first selected node')}
         onClick={() => matchSelectedNodesSize('h')}
         className="px-1.5 py-1 rounded-md text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
       >
-        等高
+        {t('等高', 'Same H')}
       </button>
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />
 
       <button
         type="button"
-        title="仅对当前选中的节点执行局部自动排版"
+        title={t('仅对当前选中的节点执行局部自动排版', 'Auto-layout selected nodes only')}
         onClick={() => runAutoLayout('selection')}
         className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap"
       >
-        <Wand2 size={12} /> 局部排版
+        <Wand2 size={12} /> {t('局部排版', 'Layout')}
       </button>
       <button
         type="button"
-        title="按首选项快速选中画布中所有同类型节点"
+        title={t('按首选项快速选中画布中所有同类型节点', 'Select all nodes of same type')}
         onClick={selectSameType}
         className="px-2 py-1 rounded-md text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
       >
-        选同类型
+        {t('选同类型', 'Same Type')}
       </button>
       <button
         type="button"
-        title="按首选项快速选中画布中所有同配色节点"
+        title={t('按首选项快速选中画布中所有同配色节点', 'Select all nodes of same accent')}
         onClick={selectSameAccent}
         className="px-2 py-1 rounded-md text-[11px] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap"
       >
-        选同配色
+        {t('选同配色', 'Same Color')}
       </button>
 
       {scenesEnabled && (
@@ -179,26 +179,26 @@ export const BatchToolbar: React.FC = () => {
           <div className="h-4 w-px bg-white/10 mx-0.5" />
           <button
             type="button"
-            title="将选中节点设为本分镜主角，其余自动弱化并自动聚焦镜头"
+            title={t('将选中节点设为本分镜主角，其余自动弱化并自动聚焦镜头', 'Focus selected in current scene and dim others')}
             onClick={() => spotlightSelectedNodes('dim')}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap"
           >
-            <Sparkles size={12} /> 设为主角
+            <Sparkles size={12} /> {t('设为主角', 'Focus')}
           </button>
           <button
             type="button"
-            title="本分镜仅展示选中节点，其余节点自动隐藏"
+            title={t('本分镜仅展示选中节点，其余节点自动隐藏', 'Show only selected nodes in current scene')}
             onClick={() => spotlightSelectedNodes('hidden')}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap"
           >
-            <EyeOff size={12} /> 仅看选中
+            <EyeOff size={12} /> {t('仅看选中', 'Isolate')}
           </button>
         </>
       )}
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />
 
-      <button type="button" title="批量删除选中节点" onClick={deleteSelectedNodes} className="p-1.5 rounded-md text-red-300 hover:bg-red-500/20 cursor-pointer">
+      <button type="button" title={t('批量删除选中节点', 'Delete selected nodes')} onClick={deleteSelectedNodes} className="p-1.5 rounded-md text-red-300 hover:bg-red-500/20 cursor-pointer">
         <Trash2 size={14} />
       </button>
     </div>

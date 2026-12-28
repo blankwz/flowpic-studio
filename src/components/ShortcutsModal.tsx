@@ -1,5 +1,6 @@
 import React from 'react';
 import { Keyboard, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 interface ShortcutsModalProps {
   open: boolean;
@@ -62,7 +63,7 @@ const GROUPS: ShortcutGroup[] = [
       { keys: ['Ctrl', 'V'], desc: '粘贴截图为图片节点，或粘贴已复制节点' },
       { keys: ['Ctrl', 'A'], desc: '全选当前画布所有节点' },
       { keys: ['Ctrl', 'Z'], desc: '撤销上一步操作' },
-      { keys: ['Ctrl', 'Shift', 'Z'], desc: '重做操作' },
+      { keys: ['Ctrl', 'Shift', 'Z / Y'], desc: '重做操作 (Ctrl+Shift+Z / Ctrl+Y)' },
       { keys: ['Del'], desc: '删除选中的节点或连线' },
     ],
   },
@@ -80,6 +81,7 @@ const GROUPS: ShortcutGroup[] = [
 ];
 
 export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose }) => {
+  const { t, bi } = useI18n();
   if (!open) return null;
 
   return (
@@ -97,8 +99,8 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ open, onClose })
               <Keyboard size={14} />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white tracking-tight">快捷键总览</h2>
-              <p className="text-[11px] text-zinc-400">按 ? 可随时呼出或关闭此面板</p>
+              <h2 className="text-sm font-semibold text-white tracking-tight">{bi('快捷键总览', 'Keyboard Shortcuts')}</h2>
+              <p className="text-[11px] text-zinc-400">{t('按 ? 可随时呼出或关闭此面板', 'Press ? anytime to toggle this panel')}</p>
             </div>
           </div>
           <button

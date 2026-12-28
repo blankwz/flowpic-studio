@@ -429,9 +429,10 @@ fsBtn.onclick = function() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
   else document.exitFullscreen().catch(()=>{});
 };
+function safeImgUrl(u){return typeof u==='string'&&/^(data:image\/|https?:\/\/|\/)/i.test(u.trim())?u.trim():'';}
 function render() {
   syncHeader();
-  const s = DOC.scenes[idx] || DOC.scenes[0], map = new Map();
+  const s = DOC.scenes[idx] || DOC.scenes[0] || { states: {}, camera: { scale: 1, tx: 0, ty: 0, autoFit: true } }, map = new Map();
   DOC.nodes.forEach((n, nIdx) => {
     const rawE = eff(n, s);
     const e = Object.assign({}, rawE, {
@@ -468,7 +469,7 @@ function render() {
     else if(e.type==='pill') d.innerHTML='<div class="box pill" style="'+st+'"><div class="t" style="font-size:12.5px;font-weight:500;">'+esc(e.title)+'</div></div>';
     else if(e.type==='note') d.innerHTML='<div class="box note" style="'+st+'"><div style="display:flex;justify-content:space-between;align-items:center;"><div class="t" style="font-size:11.5px">'+esc(e.title)+'</div><span style="font-size:9.5px;color:#71717a;letter-spacing:0.08em;">NOTE</span></div>'+(e.subtitle?'<div class="s">'+esc(e.subtitle)+'</div>':'')+'</div>';
     else if(e.type==='text') d.innerHTML='<div style="width:100%;height:100%;display:flex;align-items:center;font-weight:600;color:'+pal.p+';font-size:'+(e.fontSize||18)+'px;">'+esc(e.title)+'</div>';
-    else if(e.type==='image') d.innerHTML='<div class="box" style="'+st+'border-radius:13px;flex-direction:column;background:#121216;">'+(e.imageUrl?'<img src="'+esc(e.imageUrl)+'" style="width:100%;flex:1;min-height:0;object-fit:'+(e.imageFit==='contain'?'contain':'cover')+';"/>':'<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#71717a;font-size:11px;">IMG</div>')+'<div style="padding:6px 12px;border-top:1px solid rgba(255,255,255,0.06);font-size:11.5px;">'+esc(e.title)+'</div></div>';
+    else if(e.type==='image') d.innerHTML='<div class="box" style="'+st+'border-radius:13px;flex-direction:column;background:#121216;">'+(safeImgUrl(e.imageUrl)?'<img src="'+esc(safeImgUrl(e.imageUrl))+'" style="width:100%;flex:1;min-height:0;object-fit:'+(e.imageFit==='contain'?'contain':'cover')+';"/>':'<div style="flex:1;display:flex;align-items:center;justify-content:center;color:#71717a;font-size:11px;">IMG</div>')+'<div style="padding:6px 12px;border-top:1px solid rgba(255,255,255,0.06);font-size:11.5px;">'+esc(e.title)+'</div></div>';
     else if(e.type==='subcanvas') {
       d.innerHTML='<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;left:12px;right:12px;top:-5px;height:8px;border:1px solid '+bc+';border-bottom:none;border-radius:9px 9px 0 0;background:#111116;"></div><div class="box card" style="position:relative;z-index:2;'+st+'"><div><div class="t" style="font-size:13.5px">'+esc(e.title)+'</div><div class="s">'+(e.subDoc?e.subDoc.nodes.length+' 节点 · 双击进入子画布':esc(e.subtitle||'子画布模块'))+'</div></div><button class="badge" style="cursor:pointer;color:#e4e4e7;" data-enter="1">进入</button></div></div>';
       const eb = d.querySelector('[data-enter]'); if (eb && e.subDoc) eb.onclick = function(ev){ ev.stopPropagation(); enterSub(e.subDoc); };
@@ -488,7 +489,7 @@ function render() {
     const ss = ed.strokeStyle||(ed.dashed?'dashed':'solid');
     const da = ss==='dashed'?'6 4':ss==='dotted'?'2 4':ss==='animated-dash'?'6 6':'';
     if(!dim && ed.pulse!==false) pulses.push({p:'ep'+i, c:'ec'+i, o:(i*0.23)%1});
-    return '<g opacity="'+(dim?0.14:0.88)+'"><path id="ep'+i+'" d="'+d+'" fill="none" stroke="'+pal.e+'" stroke-width="'+(ed.strokeWidth||1.35)+'" '+(da?'stroke-dasharray="'+da+'"':'')+' class="'+(ss==='animated-dash'?'anim-dash':'')+'" '+(ed.markerEnd==='arrow'?'marker-end="url(#a-'+ck+')"':'')+'/>'+((ed.markerStart||'dot')==='dot'?'<circle cx="'+p1.x+'" cy="'+p1.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+((ed.markerEnd||'dot')==='dot'?'<circle cx="'+p2.x+'" cy="'+p2.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+(!dim&&ed.pulse!==false?'<circle id="ec'+i+'" cx="'+p1.x+'" cy="'+p1.y+'" r="2.5" fill="'+pal.p+'"/>':'')+(ed.label?'<text x="'+((p1.x+p2.x)/2)+'" y="'+((p1.y+p2.y)/2-4)+'" fill="#a1a1aa" font-size="11" text-anchor="middle">'+esc(ed.label)+'</text>':'')+'</g>';
+    return '<g opacity="'+(dim?0.14:0.88)+'"><path id="ep'+i+'" d="'+d+'" fill="none" stroke="'+pal.e+'" stroke-width="'+(ed.strokeWidth||1.35)+'" '+(da?'stroke-dasharray="'+da+'"':'')+' class="'+(ss==='animated-dash'?'anim-dash':'')+'" '+(ed.markerStart==='arrow'?'marker-start="url(#a-'+ck+')"':'')+' '+(ed.markerEnd==='arrow'?'marker-end="url(#a-'+ck+')"':'')+'/>'+((ed.markerStart||'dot')==='dot'?'<circle cx="'+p1.x+'" cy="'+p1.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+((ed.markerEnd||'dot')==='dot'?'<circle cx="'+p2.x+'" cy="'+p2.y+'" r="3" fill="#09090b" stroke="'+pal.p+'"/>':'')+(!dim&&ed.pulse!==false?'<circle id="ec'+i+'" cx="'+p1.x+'" cy="'+p1.y+'" r="2.5" fill="'+pal.p+'"/>':'')+(ed.label?'<text x="'+((p1.x+p2.x)/2)+'" y="'+((p1.y+p2.y)/2-4)+'" fill="#a1a1aa" font-size="11" text-anchor="middle">'+esc(ed.label)+'</text>':'')+'</g>';
   }).join('');
   tabs.innerHTML = DOC.scenes.map((x, i) => '<button class="tab '+(i===idx?'active':'')+'" onclick="go('+i+')">'+esc(x.label)+'</button>').join('');
   czh.textContent = s.captionZh||''; cen.textContent = s.captionEn||'';

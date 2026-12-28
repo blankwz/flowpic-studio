@@ -29,9 +29,17 @@ export async function compressImageFile(file: Blob, maxDim = 1280, quality = 0.8
         resolve(rawDataUrl);
         return;
       }
-      ctx.drawImage(img, 0, 0, w, h);
-      const out = canvas.toDataURL('image/webp', quality);
-      resolve(out.startsWith('data:image/webp') ? out : canvas.toDataURL('image/jpeg', quality));
+      try {
+        ctx.drawImage(img, 0, 0, w, h);
+        const out = canvas.toDataURL('image/webp', quality);
+        const result = out.startsWith('data:image/webp') ? out : canvas.toDataURL('image/jpeg', quality);
+        resolve(result);
+      } catch {
+        resolve(rawDataUrl);
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     };
     img.onerror = () => resolve(rawDataUrl);
     img.src = rawDataUrl;

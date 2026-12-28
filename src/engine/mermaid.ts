@@ -245,10 +245,15 @@ export function parseMermaidToFlowPic(mermaidCode: string, title = 'Mermaid Impo
   return { ok: true, doc: applySmartLayout(rawDoc, isHorizontal ? 'lr' : 'tb') };
 }
 
+const MERMAID_RESERVED_IDS = new Set(['end', 'subgraph', 'graph', 'flowchart', 'direction', 'style', 'classdef', 'class', 'click']);
+
 function safeMermaidId(raw: string, fallback: string): string {
   const cleaned = raw.replace(/[^A-Za-z0-9_]/g, '_');
   if (!cleaned) return fallback;
-  return /^[0-9]/.test(cleaned) ? `n_${cleaned}` : cleaned;
+  if (/^[0-9]/.test(cleaned) || MERMAID_RESERVED_IDS.has(cleaned.toLowerCase())) {
+    return `n_${cleaned}`;
+  }
+  return cleaned;
 }
 
 function escapeMermaidLabel(text: string): string {
@@ -278,10 +283,14 @@ export function exportToMermaid(doc: FlowPicDocument): string {
   const idMap = new Map<string, string>();
   const used = new Set<string>();
   doc.nodes.forEach((n, i) => {
-    let base = safeMermaidId(n.id, `node_${i + 1}`);
-    while (used.has(base)) base = `${base}_${i + 1}`;
-    used.add(base);
-    idMap.set(n.id, base);
+    const base = safeMermaidId(n.id, `node_${i + 1}`);
+    let candidate = base;
+    let suffix = 2;
+    while (used.has(candidate)) {
+      candidate = `${base}_${suffix++}`;
+    }
+    used.add(candidate);
+    idMap.set(n.id, candidate);
   });
 
   // Infer horizontal vs vertical flow from edges

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { AVAILABLE_ICONS, FlowIcon } from './BrandIcons';
+import { useI18n } from '../i18n';
 
 interface IconPickerGridProps {
   value?: string;
@@ -15,6 +16,7 @@ export const IconPickerGrid: React.FC<IconPickerGridProps> = ({
   onClose,
   compact = false,
 }) => {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
@@ -31,7 +33,7 @@ export const IconPickerGrid: React.FC<IconPickerGridProps> = ({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索图标，如 server / bot / db..."
+            placeholder={t('搜索图标，如 server / bot / db...', 'Search icons, e.g. server / bot / db...')}
             className="w-full rounded-md border border-white/10 bg-[#09090b] pl-6 pr-2 py-1 text-[11px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-sky-400/70"
           />
         </div>
@@ -70,7 +72,7 @@ export const IconPickerGrid: React.FC<IconPickerGridProps> = ({
           );
         })}
         {filtered.length === 0 && (
-          <div className="col-span-6 py-3 text-center text-[10.5px] text-zinc-500">未找到匹配图标</div>
+          <div className="col-span-6 py-3 text-center text-[10.5px] text-zinc-500">{t('未找到匹配图标', 'No matching icons')}</div>
         )}
       </div>
     </div>
