@@ -129,9 +129,11 @@ export function applySmartLayout(
   if (targetNodes.length === 0) return doc;
   const targetIdSet = new Set(targetNodes.map((n) => n.id));
 
-  // Preserve original center when laying out a local selection
+  // Preserve original center & aspect ratio when laying out a local selection
   let origCenterX = STAGE_W / 2;
   let origCenterY = (STAGE_H - 40) / 2;
+  let selSpanW = 0;
+  let selSpanH = 0;
   if (isSelectionOnly) {
     let sMinX = Infinity, sMaxX = -Infinity, sMinY = Infinity, sMaxY = -Infinity;
     targetNodes.forEach((n) => {
@@ -146,6 +148,8 @@ export function applySmartLayout(
     if (Number.isFinite(sMinX)) {
       origCenterX = (sMinX + sMaxX) / 2;
       origCenterY = (sMinY + sMaxY) / 2;
+      selSpanW = sMaxX - sMinX;
+      selSpanH = sMaxY - sMinY;
     }
   }
 
@@ -189,7 +193,8 @@ export function applySmartLayout(
     });
   } else {
     // Hierarchical Dagre layout ('tb', 'lr', or 'selection' auto-detecting direction)
-    const dir: 'tb' | 'lr' = preset === 'lr' ? 'lr' : 'tb';
+    const dir: 'tb' | 'lr' =
+      preset === 'lr' ? 'lr' : isSelectionOnly && selSpanW > selSpanH * 1.35 ? 'lr' : 'tb';
     const g = new dagre.graphlib.Graph();
     g.setGraph({
       rankdir: dir === 'lr' ? 'LR' : 'TB',

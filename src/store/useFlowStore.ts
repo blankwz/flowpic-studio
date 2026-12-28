@@ -58,24 +58,43 @@ function loadInitialProjects(): { projects: ProjectEntry[]; activeId: string } {
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingPersist: { projects: ProjectEntry[]; activeId: string } | null = null;
+let uidSeq = 1;
+
+function nextId(prefix: string): string {
+  uidSeq += 1;
+  return `${prefix}_${Date.now()}_${uidSeq}`;
+}
+
+function flushPersistNow() {
+  if (!pendingPersist) return;
+  const { projects, activeId } = pendingPersist;
+  pendingPersist = null;
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  void saveProjectsToIDB(projects, activeId);
+  try {
+    localStorage.setItem(ACTIVE_ID_KEY, activeId);
+    const json = JSON.stringify(projects);
+    if (json.length < 3_500_000) {
+      localStorage.setItem(PROJECTS_KEY, json);
+    }
+  } catch {
+    // ignore quota errors since IndexedDB is primary
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', flushPersistNow);
+  window.addEventListener('pagehide', flushPersistNow);
+}
 
 function persistProjects(projects: ProjectEntry[], activeId: string) {
+  pendingPersist = { projects, activeId };
   if (persistTimer) clearTimeout(persistTimer);
-  persistTimer = setTimeout(() => {
-    persistTimer = null;
-    // Primary persistence: IndexedDB (handles large embedded images & deep sub-canvases)
-    void saveProjectsToIDB(projects, activeId);
-    // Best-effort lightweight mirror to localStorage
-    try {
-      localStorage.setItem(ACTIVE_ID_KEY, activeId);
-      const json = JSON.stringify(projects);
-      if (json.length < 3_500_000) {
-        localStorage.setItem(PROJECTS_KEY, json);
-      }
-    } catch {
-      // ignore quota errors since IndexedDB is primary
-    }
-  }, 300);
+  persistTimer = setTimeout(flushPersistNow, 300);
 }
 
 export function loadAIConfig(): AIConfig {
@@ -961,10 +980,27 @@ export const useFlowStore = create<FlowState>()(
         if (!orig) return;
         const copyDoc: FlowPicDocument = JSON.parse(JSON.stringify(orig.doc));
         copyDoc.title = `${copyDoc.title} 副本`;
-        const entry: ProjectEntry = { id: `proj_${Date.now()}`, updatedAt: Date.now(), doc: copyDoc };
+        const scenesOn = copyDoc.enableScenes !== false;
+        const entry: ProjectEntry = { id: nextId('proj'), updatedAt: Date.now(), doc: copyDoc };
         const projects = [entry, ...get().projects];
         persistProjects(projects, entry.id);
-        set({ projects, activeProjectId: entry.id, navPath: [], doc: copyDoc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [], panX: 0, panY: 0, zoom: 1 });
+        set({
+          projects,
+          activeProjectId: entry.id,
+          navPath: [],
+          doc: copyDoc,
+          sceneIdx: 0,
+          mode: scenesOn ? get().mode : 'edit',
+          isPlaying: scenesOn ? get().isPlaying : false,
+          spotlightBrush: false,
+          selectedType: null,
+          selectedId: null,
+          selectedNodeIds: [],
+          panX: 0,
+          panY: 0,
+          zoom: 1,
+        });
+        useFlowStore.temporal.getState().clear();
         get().notify(`已复制画布：${copyDoc.title}`);
       },
 
@@ -976,8 +1012,25 @@ export const useFlowStore = create<FlowState>()(
         }
         const remaining = projects.filter((p) => p.id !== projectId);
         const nextActive = projectId === activeProjectId ? remaining[0] : remaining.find((p) => p.id === activeProjectId) ?? remaining[0];
+        const scenesOn = nextActive.doc.enableScenes !== false;
         persistProjects(remaining, nextActive.id);
-        set({ projects: remaining, activeProjectId: nextActive.id, navPath: [], doc: nextActive.doc, sceneIdx: 0, selectedType: null, selectedId: null, selectedNodeIds: [], panX: 0, panY: 0, zoom: 1 });
+        set({
+          projects: remaining,
+          activeProjectId: nextActive.id,
+          navPath: [],
+          doc: nextActive.doc,
+          sceneIdx: 0,
+          mode: scenesOn ? get().mode : 'edit',
+          isPlaying: scenesOn ? get().isPlaying : false,
+          spotlightBrush: false,
+          selectedType: null,
+          selectedId: null,
+          selectedNodeIds: [],
+          panX: 0,
+          panY: 0,
+          zoom: 1,
+        });
+        useFlowStore.temporal.getState().clear();
         get().notify('已删除画布项目');
       },
 
@@ -1009,7 +1062,7 @@ export const useFlowStore = create<FlowState>()(
       },
 
       addNodeAt: (type, cx, cy) => {
-        const id = `node_${Date.now()}`;
+        const id = nextId('node');
         const snap = (v: number) => Math.round(v / 8) * 8;
         let node: FlowNode;
 

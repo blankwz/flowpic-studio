@@ -453,7 +453,18 @@ export const Inspector: React.FC = () => {
               {(['x', 'y', 'w', 'h'] as const).map((k) => (
                 <div key={k} className="flex flex-col gap-1">
                   <label className={labelCls}>{k.toUpperCase()}</label>
-                  <input type="number" className={inputCls} value={Math.round(selectedNode[k] ?? 0)} onChange={(e) => updateNode(selectedNode.id, { [k]: Number(e.target.value) || 0 })} />
+                  <input
+                    type="number"
+                    min={k === 'w' ? 40 : k === 'h' ? 24 : undefined}
+                    className={inputCls}
+                    value={Math.round(selectedNode[k] ?? 0)}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      if (!Number.isFinite(raw)) return;
+                      const val = k === 'w' ? Math.max(40, raw) : k === 'h' ? Math.max(24, raw) : raw;
+                      updateNode(selectedNode.id, { [k]: val });
+                    }}
+                  />
                 </div>
               ))}
             </div>

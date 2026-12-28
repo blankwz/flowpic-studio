@@ -106,7 +106,7 @@ export const ProjectsDrawer: React.FC<ProjectsDrawerProps> = ({ open, onClose })
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-zinc-100 truncate">{p.doc.title}</div>
                         <div className="text-[11px] text-zinc-400 truncate mt-0.5">
-                          {p.doc.nodes.length} 节点 · {p.doc.scenes.length} 分镜
+                          {p.doc.nodes.length} 节点 · {p.doc.enableScenes === false ? '纯画图' : `${p.doc.scenes.length} 分镜`}
                         </div>
                       </div>
                     </div>

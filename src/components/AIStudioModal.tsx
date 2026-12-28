@@ -146,7 +146,7 @@ export const AIStudioModal: React.FC<AIStudioModalProps> = ({ open, onClose }) =
             ['prompt', '复制 AI 提示词'],
             ['mermaid', '导入 Mermaid'],
             ['json', 'JSON 源码'],
-            ['presets', '6 大模板库'],
+            ['presets', `${PRESET_CATALOG.length} 大模板库`],
           ] as const).map(([key, label]) => (
             <button
               key={key}

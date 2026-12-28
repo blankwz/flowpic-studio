@@ -173,7 +173,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
   }, [effectiveNodes, scene, mode, scenesEnabled]);
 
   const renderedEdges = useMemo(() => {
-    const allEdges: FlowEdge[] = [...doc.edges, ...(scene.extraEdges ?? [])];
+    const allEdges: FlowEdge[] = scenesEnabled ? [...doc.edges, ...(scene.extraEdges ?? [])] : doc.edges;
     return allEdges
       .map((edge, idx) => {
         const nFrom = effMap.get(edge.from);
@@ -284,7 +284,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     }
 
     // Marquee selection on empty canvas in Edit + Select mode
-    if (mode !== 'edit' || e.button !== 0 || connectMode) return;
+    if (mode !== 'edit' || e.button !== 0 || connectMode || spotlightBrush) return;
     const startPt = clientToStage(e.clientX, e.clientY);
     let active = false;
 
@@ -321,7 +321,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
   };
 
   const startPortWire = (e: React.PointerEvent, node: EffectiveNode, port: PortSide) => {
-    if (mode !== 'edit' || isHandMode || e.button !== 0) return;
+    if (mode !== 'edit' || isHandMode || spotlightBrush || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     setContextMenu(null);
