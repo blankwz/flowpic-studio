@@ -304,12 +304,13 @@ export function createBlankPreset(): FlowPicDocument {
   return {
     version: '1.0',
     title: 'Untitled Diagram',
-    subtitle: '自定义架构流程图',
+    subtitle: '自由架构与流程图画布',
     logo: 'layers',
     autoPlayMs: 3600,
+    enableScenes: false,
     nodes: [
-      { id: 'n1', type: 'card', title: 'Client App', subtitle: '双击可直接改字 · Drag ports to connect', icon: 'monitor', accent: 'sky', badge: 'Web', x: 500, y: 120, w: 280, h: 64 },
-      { id: 'n2', type: 'card', title: 'Core Service', subtitle: '右键可复制/连线/切换分镜状态', icon: 'server', accent: 'emerald', badge: 'API', x: 500, y: 280, w: 280, h: 64 },
+      { id: 'n1', type: 'card', title: 'Client App', subtitle: '双击可直接改字 · 拖拽四边圆点连线', icon: 'monitor', accent: 'neutral', badge: 'Web', x: 500, y: 120, w: 280, h: 64 },
+      { id: 'n2', type: 'card', title: 'Core Service', subtitle: '按 1-9 快速插入素材 · 顶部可随时开启分镜', icon: 'server', accent: 'neutral', badge: 'API', x: 500, y: 280, w: 280, h: 64 },
     ],
     edges: [
       { id: 'e1', from: 'n1', to: 'n2', fromPort: 'bottom', toPort: 'top', label: '请求 Request', dashed: false, pulse: true },
@@ -317,9 +318,9 @@ export function createBlankPreset(): FlowPicDocument {
     scenes: [
       {
         id: 's1', icon: 'grid', label: '全景 Overview',
-        captionZh: '双击卡片可直接改字，悬停拖拽卡片边缘圆点即可连线，点击底部 + 号可随时新增分镜。',
-        captionEn: 'Double-click cards to edit inline, drag edge ports to connect, and click + below to add scenes.',
-        states: { n1: 'focus', n2: 'context' },
+        captionZh: '双击卡片可直接改字，悬停拖拽卡片边缘圆点即可连线，随时可开启分镜演示。',
+        captionEn: 'Double-click cards to edit inline, drag edge ports to connect, and enable scenes anytime.',
+        states: { n1: 'context', n2: 'context' },
         camera: { scale: 1.05, tx: 0, ty: 0 },
       },
     ],

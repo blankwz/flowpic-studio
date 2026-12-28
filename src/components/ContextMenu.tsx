@@ -63,6 +63,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
     unpackSubCanvas,
     startConnectFrom,
     setSceneNodeState,
+    spotlightWithNeighbors,
     updateEdge,
     reverseEdge,
     deleteEdge,
@@ -152,22 +153,29 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
           </button>
         )}
 
-        {divider}
-        <div className="px-2.5 py-0.5 text-[10.5px] font-medium text-zinc-500">当前分镜状态</div>
-        {([
-          ['focus', '高亮聚光 Focus', Sparkles],
-          ['context', '常规显示 Context', Eye],
-          ['dim', '弱化暗淡 Dim', Eye],
-          ['hidden', '本分镜隐藏 Hide', EyeOff],
-        ] as const).map(([vis, label, Icon]) => (
-          <button key={vis} type="button" className={itemCls} onClick={() => { setSceneNodeState(nodeId, vis); onClose(); }}>
-            <span className="inline-flex items-center gap-2">
-              <Icon size={13} className={vis === 'dim' ? 'opacity-45' : ''} />
-              {label}
-            </span>
-            {curVis === vis && <Check size={13} className="text-sky-400" />}
-          </button>
-        ))}
+        {doc.enableScenes !== false && (
+          <>
+            {divider}
+            <div className="px-2.5 py-0.5 text-[10.5px] font-medium text-zinc-500">导演聚光灯</div>
+            <button type="button" className={itemCls} onClick={() => { spotlightWithNeighbors(nodeId); onClose(); }}>
+              <span className="inline-flex items-center gap-2 text-sky-300"><Sparkles size={13} /> 点亮此节点及上下游链路</span>
+            </button>
+            {([
+              ['focus', '设为本镜主角 Focus', Sparkles],
+              ['context', '常规显示 Context', Eye],
+              ['dim', '弱化暗淡 Dim', Eye],
+              ['hidden', '本分镜隐藏 Hide', EyeOff],
+            ] as const).map(([vis, label, Icon]) => (
+              <button key={vis} type="button" className={itemCls} onClick={() => { setSceneNodeState(nodeId, vis); onClose(); }}>
+                <span className="inline-flex items-center gap-2">
+                  <Icon size={13} className={vis === 'dim' ? 'opacity-45' : ''} />
+                  {label}
+                </span>
+                {curVis === vis && <Check size={13} className="text-sky-400" />}
+              </button>
+            ))}
+          </>
+        )}
 
         {divider}
         <button type="button" className={itemCls} onClick={() => { reorderNode(nodeId, 'front'); onClose(); }}>
@@ -277,12 +285,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ menu, onClose }) => {
         <span className="inline-flex items-center gap-2"><Box size={13} /> 子画布模块盒</span><span className="text-[10px] text-zinc-500">0</span>
       </button>
       {divider}
-      <button type="button" className={itemCls} onClick={() => { runAutoLayout(); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><Wand2 size={13} /> Dagre 智能排版</span>
+      <button type="button" className={itemCls} onClick={() => { runAutoLayout('tb'); onClose(); }}>
+        <span className="inline-flex items-center gap-2"><Wand2 size={13} /> 智能纵向排版</span>
       </button>
-      <button type="button" className={itemCls} onClick={() => { setMode('edit'); addScene(); onClose(); }}>
-        <span className="inline-flex items-center gap-2"><Clapperboard size={13} /> 新增演示分镜</span>
-      </button>
+      {doc.enableScenes !== false && (
+        <button type="button" className={itemCls} onClick={() => { setMode('edit'); addScene(); onClose(); }}>
+          <span className="inline-flex items-center gap-2"><Clapperboard size={13} /> 新增演示分镜</span>
+        </button>
+      )}
       <button type="button" className={itemCls} onClick={() => { undoDoc(); onClose(); }}>
         <span className="inline-flex items-center gap-2"><Undo2 size={13} /> 撤销</span><span className="text-[10px] text-zinc-500">Ctrl+Z</span>
       </button>

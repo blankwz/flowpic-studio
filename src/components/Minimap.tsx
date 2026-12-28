@@ -12,10 +12,11 @@ export const Minimap: React.FC = () => {
   const draggingRef = useRef(false);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
+  const scenesEnabled = doc.enableScenes !== false;
 
   const { nodes, bounds, scale } = useMemo(() => {
     const eff = doc.nodes
-      .map((n) => resolveEffectiveNode(n, scene))
+      .map((n) => resolveEffectiveNode(n, scene, scenesEnabled))
       .filter((n) => n.vis !== 'hidden');
 
     let minX = 0;

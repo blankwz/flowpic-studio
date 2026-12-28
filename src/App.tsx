@@ -8,6 +8,7 @@ import { AIStudioModal } from './components/AIStudioModal';
 import { ProjectsDrawer } from './components/ProjectsDrawer';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { CommandPalette } from './components/CommandPalette';
+import { HomeView } from './components/HomeView';
 import { useFlowStore } from './store/useFlowStore';
 import { compressImageFile } from './engine/imageCompress';
 import type { NodeType } from './schema/flowpic';
@@ -27,12 +28,15 @@ const DIGIT_TO_NODE_TYPE: Record<string, NodeType> = {
 
 export default function App() {
   const {
+    view,
+    doc,
     mode,
     navPath,
     selectedType,
     selectedId,
     selectedNodeIds,
     connectMode,
+    spotlightBrush,
     toast,
     nextScene,
     prevScene,
@@ -40,6 +44,7 @@ export default function App() {
     setActiveTool,
     resetViewport,
     toggleConnectMode,
+    toggleSpotlightBrush,
     addNode,
     addImageNode,
     exitSubCanvas,
@@ -70,6 +75,7 @@ export default function App() {
   // Global Ctrl+V: screenshot image paste OR cross-canvas internal node paste
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      if (view !== 'studio') return;
       const tag = (e.target as HTMLElement | null)?.tagName ?? '';
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const items = e.clipboardData?.items;
@@ -90,10 +96,11 @@ export default function App() {
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [addImageNode, mode, pasteClipboardNodes, notify]);
+  }, [view, addImageNode, mode, pasteClipboardNodes, notify]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (view !== 'studio') return;
       const tag = (e.target as HTMLElement | null)?.tagName ?? '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -193,10 +200,12 @@ export default function App() {
         return;
       }
 
-      if (e.key === 'ArrowRight') nextScene();
-      else if (e.key === 'ArrowLeft') prevScene();
+      const scenesEnabled = doc.enableScenes !== false;
+      if (e.key === 'ArrowRight' && scenesEnabled) nextScene();
+      else if (e.key === 'ArrowLeft' && scenesEnabled) prevScene();
       else if (e.key === 'Escape') {
-        if (connectMode) toggleConnectMode();
+        if (spotlightBrush) toggleSpotlightBrush();
+        else if (connectMode) toggleConnectMode();
         else if (aiOpen || projectsOpen || shortcutsOpen || paletteOpen) {
           setAiOpen(false);
           setProjectsOpen(false);
@@ -223,12 +232,15 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [
+    view,
+    doc.enableScenes,
     mode,
     navPath.length,
     selectedType,
     selectedId,
     selectedNodeIds,
     connectMode,
+    spotlightBrush,
     aiOpen,
     projectsOpen,
     shortcutsOpen,
@@ -239,6 +251,7 @@ export default function App() {
     setActiveTool,
     resetViewport,
     toggleConnectMode,
+    toggleSpotlightBrush,
     addNode,
     exitSubCanvas,
     deleteNode,
@@ -251,6 +264,19 @@ export default function App() {
     redoDoc,
     notify,
   ]);
+
+  if (view === 'home') {
+    return (
+      <div className="w-full h-full bg-[#09090b] overflow-hidden">
+        <HomeView />
+        {toast && (
+          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-full border border-white/15 bg-[#18181b]/95 px-4 py-1.5 text-xs text-white shadow-xl backdrop-blur-md">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="w-full h-full flex flex-col bg-[#09090b] overflow-hidden">

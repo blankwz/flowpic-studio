@@ -10,15 +10,17 @@ import {
   AlignVerticalSpaceAround,
   Box,
   Copy,
-  Eye,
+  EyeOff,
   Scissors,
   Sparkles,
   Trash2,
+  Wand2,
 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 
 export const BatchToolbar: React.FC = () => {
   const {
+    doc,
     mode,
     selectedNodeIds,
     alignSelectedNodes,
@@ -26,11 +28,13 @@ export const BatchToolbar: React.FC = () => {
     packSelectedIntoSubCanvas,
     copySelectedNodes,
     cutSelectedNodes,
-    setBatchSceneState,
+    runAutoLayout,
+    spotlightSelectedNodes,
     deleteSelectedNodes,
   } = useFlowStore();
 
   if (mode !== 'edit' || selectedNodeIds.length < 2) return null;
+  const scenesEnabled = doc.enableScenes !== false;
 
   const btnCls =
     'p-1.5 rounded-md text-zinc-300 hover:bg-white/10 hover:text-white transition-colors cursor-pointer disabled:opacity-30';
@@ -96,12 +100,36 @@ export const BatchToolbar: React.FC = () => {
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />
 
-      <button type="button" title="批量设为当前分镜高亮" onClick={() => setBatchSceneState('focus')} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap">
-        <Sparkles size={12} /> 高亮
+      <button
+        type="button"
+        title="仅对当前选中的节点执行局部自动排版"
+        onClick={() => runAutoLayout('selection')}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap"
+      >
+        <Wand2 size={12} /> 局部排版
       </button>
-      <button type="button" title="批量设为当前分镜常规" onClick={() => setBatchSceneState('context')} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap">
-        <Eye size={12} /> 常规
-      </button>
+
+      {scenesEnabled && (
+        <>
+          <div className="h-4 w-px bg-white/10 mx-0.5" />
+          <button
+            type="button"
+            title="将选中节点设为本分镜主角，其余自动弱化并自动聚焦镜头"
+            onClick={() => spotlightSelectedNodes('dim')}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles size={12} /> 设为主角
+          </button>
+          <button
+            type="button"
+            title="本分镜仅展示选中节点，其余节点自动隐藏"
+            onClick={() => spotlightSelectedNodes('hidden')}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap"
+          >
+            <EyeOff size={12} /> 仅看选中
+          </button>
+        </>
+      )}
 
       <div className="h-4 w-px bg-white/10 mx-0.5" />
 

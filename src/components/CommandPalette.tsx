@@ -69,6 +69,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     doc,
     sceneIdx,
     mode,
+    openHome,
     setMode,
     setSceneIdx,
     navigateToNode,
@@ -142,12 +143,42 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     // 3. Quick actions
     const actions: Omit<PaletteItem, 'group'>[] = [
       {
-        id: 'act:layout',
-        title: 'Dagre 智能层次排版',
-        subtitle: '自动重排当前画布所有节点坐标',
+        id: 'act:home',
+        title: '返回项目主页',
+        subtitle: '查看所有画布缩略图与模板库',
+        icon: <FolderOpen size={13} />,
+        run: () => {
+          onClose();
+          openHome();
+        },
+      },
+      {
+        id: 'act:layout-tb',
+        title: '智能纵向分层排版 (Top → Bottom)',
+        subtitle: '自动重排节点、包裹分组框并优化上下端口',
         icon: <Wand2 size={13} />,
         run: () => {
-          runAutoLayout();
+          runAutoLayout('tb');
+          onClose();
+        },
+      },
+      {
+        id: 'act:layout-lr',
+        title: '智能横向流水线排版 (Left → Right)',
+        subtitle: '自动重排为横向流程图并重绑左右端口',
+        icon: <Wand2 size={13} />,
+        run: () => {
+          runAutoLayout('lr');
+          onClose();
+        },
+      },
+      {
+        id: 'act:layout-grid',
+        title: '整齐网格矩阵排版 (Tidy Grid)',
+        subtitle: '按等距行列矩阵整理所有卡片',
+        icon: <Wand2 size={13} />,
+        run: () => {
+          runAutoLayout('grid');
           onClose();
         },
       },
@@ -253,6 +284,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     doc,
     sceneIdx,
     mode,
+    openHome,
     navigateToNode,
     setSceneIdx,
     runAutoLayout,

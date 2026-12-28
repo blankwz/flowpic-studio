@@ -95,6 +95,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     sceneIdx,
     mode,
     activeTool,
+    spotlightBrush,
+    inspectorTab,
     panX,
     panY,
     zoom,
@@ -106,6 +108,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
     setViewport,
     resetViewport,
     setActiveTool,
+    toggleSpotlightBrush,
+    cycleNodeSpotlight,
     enterSubCanvas,
     select,
     toggleSelectNode,
@@ -132,6 +136,7 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
+  const scenesEnabled = doc.enableScenes !== false;
   const isHandMode = activeTool === 'hand' || spacePanActive;
 
   useEffect(() => {
@@ -152,8 +157,8 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
   const effectiveScale = baseScale * zoom;
 
   const effectiveNodes = useMemo(
-    () => doc.nodes.map((n) => resolveEffectiveNode(n, scene)),
-    [doc.nodes, scene]
+    () => doc.nodes.map((n) => resolveEffectiveNode(n, scene, scenesEnabled)),
+    [doc.nodes, scene, scenesEnabled]
   );
 
   const effMap = useMemo(() => {
@@ -163,9 +168,9 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
   }, [effectiveNodes]);
 
   const camera = useMemo(() => {
-    if (mode === 'edit') return { scale: 1, tx: 0, ty: 0 };
+    if (mode === 'edit' || !scenesEnabled) return { scale: 1, tx: 0, ty: 0 };
     return resolveSceneCamera(effectiveNodes, scene);
-  }, [effectiveNodes, scene, mode]);
+  }, [effectiveNodes, scene, mode, scenesEnabled]);
 
   const renderedEdges = useMemo(() => {
     const allEdges: FlowEdge[] = [...doc.edges, ...(scene.extraEdges ?? [])];
@@ -375,6 +380,11 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
       return;
     }
 
+    if (spotlightBrush && scenesEnabled) {
+      cycleNodeSpotlight(node.id);
+      return;
+    }
+
     if (e.shiftKey && !isResize) {
       toggleSelectNode(node.id);
       return;
@@ -581,6 +591,21 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
       }`}
     >
       <BatchToolbar />
+      {spotlightBrush && scenesEnabled && mode === 'edit' && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute top-3.5 left-1/2 -translate-x-1/2 z-35 inline-flex items-center gap-2 rounded-full border border-sky-400/45 bg-[#101826]/92 px-3.5 py-1.5 text-xs text-sky-200 shadow-2xl backdrop-blur-xl"
+        >
+          <span>聚光笔刷模式：单击节点切换 主角 / 常规 / 弱化 / 隐藏</span>
+          <button
+            type="button"
+            onClick={toggleSpotlightBrush}
+            className="rounded-md bg-white/12 px-2 py-0.5 text-[11px] text-white hover:bg-white/20 cursor-pointer"
+          >
+            完成 (Esc)
+          </button>
+        </div>
+      )}
 
       {connectMode && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-4 py-1.5 text-xs text-emerald-300 backdrop-blur-md">
@@ -829,6 +854,18 @@ export const Stage: React.FC<StageProps> = ({ stageRef, spacePanActive }) => {
                     baseRing,
                   ].join(' ')}
                 >
+                  {scenesEnabled && mode === 'edit' && (inspectorTab === 'scene' || spotlightBrush) && (node.vis === 'focus' || node.vis === 'hidden') && (
+                    <span
+                      className={`pointer-events-none absolute -top-2.5 right-2 z-30 rounded px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide ${
+                        node.vis === 'focus'
+                          ? 'bg-white text-[#09090b] shadow'
+                          : 'border border-red-400/40 bg-[#1a1012] text-red-300'
+                      }`}
+                    >
+                      {node.vis === 'focus' ? '主角' : '本镜隐藏'}
+                    </span>
+                  )}
+
                   {/* 1. Group */}
                   {node.type === 'group' && (
                     <div style={frameStyle} className={`w-full h-full rounded-2xl transition-colors duration-300 ${isFocus ? 'bg-white/[0.022]' : 'bg-white/[0.01]'}`}>

@@ -91,12 +91,16 @@ export const CameraSchema = z.object({
 });
 export type Camera = z.infer<typeof CameraSchema>;
 
+export const SceneBackdropSchema = z.enum(['dim', 'context', 'hidden']);
+export type SceneBackdrop = z.infer<typeof SceneBackdropSchema>;
+
 export const FlowSceneSchema = z.object({
   id: z.string().min(1),
   icon: z.string().optional(),
   label: z.string().min(1),
   captionZh: z.string().optional(),
   captionEn: z.string().optional(),
+  backdrop: SceneBackdropSchema.optional(),
   states: z.record(z.string(), NodeVisibilitySchema).default({}),
   overrides: z.record(z.string(), NodeOverrideSchema).optional(),
   extraEdges: z.array(FlowEdgeSchema).optional(),
@@ -133,6 +137,7 @@ export interface FlowPicDocument {
   subtitle?: string;
   logo?: string;
   autoPlayMs?: number;
+  enableScenes?: boolean;
   nodes: FlowNode[];
   edges: FlowEdge[];
   scenes: FlowScene[];
@@ -170,6 +175,7 @@ export const FlowPicDocumentSchema: z.ZodType<FlowPicDocument, z.ZodTypeDef, unk
     subtitle: z.string().optional(),
     logo: z.string().optional(),
     autoPlayMs: z.number().int().min(1200).max(20000).optional(),
+    enableScenes: z.boolean().optional(),
     nodes: z.array(FlowNodeSchema).min(1),
     edges: z.array(FlowEdgeSchema).default([]),
     scenes: z.array(FlowSceneSchema).min(1),

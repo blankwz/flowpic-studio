@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   MousePointer2,
   PlusSquare,
+  Sparkles,
   SquareDashed,
   StickyNote,
   Type,
@@ -21,13 +22,16 @@ import { compressImageFile } from '../engine/imageCompress';
 
 export const EditToolbar: React.FC = () => {
   const {
+    doc,
     mode,
     activeTool,
     connectMode,
+    spotlightBrush,
     setActiveTool,
     addNode,
     addImageNode,
     toggleConnectMode,
+    toggleSpotlightBrush,
     addScene,
     runAutoLayout,
     notify,
@@ -35,6 +39,7 @@ export const EditToolbar: React.FC = () => {
   const imgInputRef = useRef<HTMLInputElement | null>(null);
 
   if (mode !== 'edit') return null;
+  const scenesEnabled = doc.enableScenes !== false;
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -140,12 +145,27 @@ export const EditToolbar: React.FC = () => {
         <span className="inline-flex items-center gap-1.5"><GitCommitHorizontal size={13} /> 连线模式</span>
         <span className={kbdCls}>C</span>
       </button>
-      <button type="button" onClick={addScene} className={btnCls}>
-        <span className="inline-flex items-center gap-1.5"><Clapperboard size={13} /> 新增分镜</span>
+      {scenesEnabled && (
+        <>
+          <button
+            type="button"
+            onClick={toggleSpotlightBrush}
+            title="开启后直接单击画布节点即可快速切换主角/常规/弱化/隐藏"
+            className={`${btnCls} ${spotlightBrush ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40' : ''}`}
+          >
+            <span className="inline-flex items-center gap-1.5"><Sparkles size={13} /> 聚光笔刷</span>
+          </button>
+          <button type="button" onClick={addScene} className={btnCls}>
+            <span className="inline-flex items-center gap-1.5"><Clapperboard size={13} /> 新增分镜</span>
+          </button>
+        </>
+      )}
+      <button type="button" onClick={() => runAutoLayout('tb')} className={btnCls}>
+        <span className="inline-flex items-center gap-1.5"><Wand2 size={13} /> 纵向排版</span>
       </button>
-      <button type="button" onClick={runAutoLayout} className={btnCls}>
-        <span className="inline-flex items-center gap-1.5"><Wand2 size={13} /> Dagre 排版</span>
-      </button>
+      <div className="pt-1 mt-0.5 border-t border-white/[0.06] text-center text-[10px] font-mono text-zinc-600">
+        FlowPic v{__APP_VERSION__}
+      </div>
     </aside>
   );
 };

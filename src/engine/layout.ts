@@ -1,8 +1,10 @@
 import dagre from '@dagrejs/dagre';
-import type { Camera, EffectiveNode, FlowNode, FlowPicDocument, FlowScene } from '../schema/flowpic';
+import type { Camera, EffectiveNode, FlowEdge, FlowNode, FlowPicDocument, FlowScene, PortSide } from '../schema/flowpic';
 
 export const STAGE_W = 1280;
 export const STAGE_H = 620;
+
+export type LayoutPreset = 'tb' | 'lr' | 'grid' | 'selection';
 
 export function getDefaultNodeSize(node: FlowNode): { w: number; h: number } {
   if (node.type === 'group') return { w: node.w ?? 960, h: node.h ?? 380 };
@@ -24,85 +26,290 @@ export function getDefaultNodeSize(node: FlowNode): { w: number; h: number } {
   return { w: node.w ?? 272, h: node.h ?? 64 };
 }
 
-export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPicDocument {
-  const needsLayout = forceAll || doc.nodes.some((n) => typeof n.x !== 'number' || typeof n.y !== 'number');
-  if (!needsLayout) return doc;
+function snap8(v: number): number {
+  return Math.round(v / 8) * 8;
+}
 
-  const g = new dagre.graphlib.Graph();
-  g.setGraph({ rankdir: 'TB', nodesep: 48, ranksep: 68, marginx: 40, marginy: 28 });
-  g.setDefaultEdgeLabel(() => ({}));
+/**
+ * Rebinds edge ports and evenly distributes fan-out / fan-in offsets to match layout direction.
+ */
+function rebindEdgePorts(edges: FlowEdge[], scopeIds: Set<string>, direction: 'tb' | 'lr'): FlowEdge[] {
+  const fromPort: PortSide = direction === 'lr' ? 'right' : 'bottom';
+  const toPort: PortSide = direction === 'lr' ? 'left' : 'top';
 
-  const nonGroupNodes = doc.nodes.filter((n) => n.type !== 'group');
-  nonGroupNodes.forEach((n) => {
-    const { w, h } = getDefaultNodeSize(n);
-    g.setNode(n.id, { width: w, height: h });
+  const outCount = new Map<string, number>();
+  const inCount = new Map<string, number>();
+  const outIdx = new Map<string, number>();
+  const inIdx = new Map<string, number>();
+
+  edges.forEach((e) => {
+    if (!scopeIds.has(e.from) || !scopeIds.has(e.to)) return;
+    outCount.set(e.from, (outCount.get(e.from) ?? 0) + 1);
+    inCount.set(e.to, (inCount.get(e.to) ?? 0) + 1);
   });
 
+  return edges.map((e) => {
+    if (!scopeIds.has(e.from) || !scopeIds.has(e.to)) return e;
+    const oc = outCount.get(e.from) ?? 1;
+    const ic = inCount.get(e.to) ?? 1;
+    const oi = outIdx.get(e.from) ?? 0;
+    const ii = inIdx.get(e.to) ?? 0;
+    outIdx.set(e.from, oi + 1);
+    inIdx.set(e.to, ii + 1);
+
+    const fromOffset = oc <= 1 ? 0.5 : Number((0.2 + (0.6 * oi) / (oc - 1)).toFixed(2));
+    const toOffset = ic <= 1 ? 0.5 : Number((0.2 + (0.6 * ii) / (ic - 1)).toFixed(2));
+
+    return {
+      ...e,
+      fromPort,
+      toPort,
+      fromOffset,
+      toOffset,
+      labelX: undefined,
+      labelY: undefined,
+    };
+  });
+}
+
+/**
+ * Intent-aware layout engine supporting:
+ * - 'tb': Hierarchical Top-to-Bottom architecture with group wrapping & port rebinding
+ * - 'lr': Left-to-Right pipeline with group wrapping & port rebinding
+ * - 'grid': Evenly spaced tidy matrix for cards/modules
+ * - 'selection': Local layout only for currently selected nodes while keeping selection centered
+ */
+export function applySmartLayout(
+  doc: FlowPicDocument,
+  preset: LayoutPreset = 'tb',
+  selectedIds: string[] = []
+): FlowPicDocument {
+  const isSelectionOnly = preset === 'selection' && selectedIds.length >= 2;
+  const selSet = new Set(selectedIds);
+
+  // Detect original group -> child membership by geometric center containment
+  const groupChildren = new Map<string, string[]>();
+  const groups = doc.nodes.filter((n) => n.type === 'group');
+  groups.forEach((grp) => {
+    const gx = grp.x ?? 0;
+    const gy = grp.y ?? 0;
+    const gdef = getDefaultNodeSize(grp);
+    const gw = grp.w ?? gdef.w;
+    const gh = grp.h ?? gdef.h;
+    const kids: string[] = [];
+    doc.nodes.forEach((n) => {
+      if (n.type === 'group' || n.id === grp.id) return;
+      if (typeof n.x !== 'number' || typeof n.y !== 'number') return;
+      const ndef = getDefaultNodeSize(n);
+      const cx = n.x + (n.w ?? ndef.w) / 2;
+      const cy = n.y + (n.h ?? ndef.h) / 2;
+      if (cx >= gx && cx <= gx + gw && cy >= gy && cy <= gy + gh) {
+        kids.push(n.id);
+      }
+    });
+    groupChildren.set(grp.id, kids);
+  });
+
+  // Identify connected node IDs so free-floating text/note annotations are preserved cleanly
+  const connectedIds = new Set<string>();
   doc.edges.forEach((e) => {
-    if (g.hasNode(e.from) && g.hasNode(e.to)) g.setEdge(e.from, e.to);
+    connectedIds.add(e.from);
+    connectedIds.add(e.to);
   });
 
-  dagre.layout(g);
-
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-
-  const laidOutPositions = new Map<string, { x: number; y: number; w: number; h: number }>();
-  nonGroupNodes.forEach((n) => {
-    const pos = g.node(n.id);
-    if (!pos) return;
-    const x = pos.x - pos.width / 2;
-    const y = pos.y - pos.height / 2;
-    laidOutPositions.set(n.id, { x, y, w: pos.width, h: pos.height });
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x + pos.width);
-    minY = Math.min(minY, y);
-    maxY = Math.max(maxY, y + pos.height);
-  });
-
-  const contentW = maxX - minX;
-  const contentH = maxY - minY;
-  const offsetX = Number.isFinite(contentW) ? (STAGE_W - contentW) / 2 - minX : 0;
-  const offsetY = Number.isFinite(contentH) ? Math.max(24, (STAGE_H - 60 - contentH) / 2 - minY) : 24;
-
-  const updatedNodes: FlowNode[] = doc.nodes.map((n) => {
-    if (n.type === 'group') {
-      if (!forceAll && typeof n.x === 'number' && typeof n.y === 'number') return n;
-      const padX = 36;
-      return {
-        ...n,
-        x: Math.round(Math.max(40, (Number.isFinite(minX) ? minX + offsetX : 120) - padX)),
-        y: Math.round(Math.max(70, (Number.isFinite(minY) ? minY + offsetY : 100) + 60)),
-        w: Math.round(Math.min(STAGE_W - 80, (Number.isFinite(contentW) ? contentW : 900) + padX * 2)),
-        h: Math.round(Math.min(STAGE_H - 110, (Number.isFinite(contentH) ? contentH : 360) - 20)),
-      };
+  const targetNodes = doc.nodes.filter((n) => {
+    if (n.type === 'group') return false;
+    if (isSelectionOnly) return selSet.has(n.id);
+    if ((n.type === 'text' || n.type === 'note') && !connectedIds.has(n.id) && typeof n.x === 'number') {
+      return false;
     }
+    return true;
+  });
 
-    const pos = laidOutPositions.get(n.id);
+  if (targetNodes.length === 0) return doc;
+  const targetIdSet = new Set(targetNodes.map((n) => n.id));
+
+  // Preserve original center when laying out a local selection
+  let origCenterX = STAGE_W / 2;
+  let origCenterY = (STAGE_H - 40) / 2;
+  if (isSelectionOnly) {
+    let sMinX = Infinity, sMaxX = -Infinity, sMinY = Infinity, sMaxY = -Infinity;
+    targetNodes.forEach((n) => {
+      const d = getDefaultNodeSize(n);
+      const x = n.x ?? 0;
+      const y = n.y ?? 0;
+      sMinX = Math.min(sMinX, x);
+      sMaxX = Math.max(sMaxX, x + (n.w ?? d.w));
+      sMinY = Math.min(sMinY, y);
+      sMaxY = Math.max(sMaxY, y + (n.h ?? d.h));
+    });
+    if (Number.isFinite(sMinX)) {
+      origCenterX = (sMinX + sMaxX) / 2;
+      origCenterY = (sMinY + sMaxY) / 2;
+    }
+  }
+
+  const laidOut = new Map<string, { x: number; y: number; w: number; h: number }>();
+
+  if (preset === 'grid') {
+    const cols = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(targetNodes.length))));
+    const gapX = 40;
+    const gapY = 36;
+    const sizes = targetNodes.map((n) => getDefaultNodeSize(n));
+    const colWidths = new Array<number>(cols).fill(0);
+    const rows = Math.ceil(targetNodes.length / cols);
+    const rowHeights = new Array<number>(rows).fill(0);
+
+    sizes.forEach((sz, idx) => {
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      colWidths[c] = Math.max(colWidths[c], sz.w);
+      rowHeights[r] = Math.max(rowHeights[r], sz.h);
+    });
+
+    const totalW = colWidths.reduce((a, b) => a + b, 0) + gapX * Math.max(0, cols - 1);
+    const totalH = rowHeights.reduce((a, b) => a + b, 0) + gapY * Math.max(0, rows - 1);
+    const startX = origCenterX - totalW / 2;
+    const startY = Math.max(24, origCenterY - totalH / 2);
+
+    targetNodes.forEach((n, idx) => {
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      const sz = sizes[idx];
+      let x = startX;
+      for (let i = 0; i < c; i++) x += colWidths[i] + gapX;
+      let y = startY;
+      for (let j = 0; j < r; j++) y += rowHeights[j] + gapY;
+      laidOut.set(n.id, {
+        x: snap8(x + (colWidths[c] - sz.w) / 2),
+        y: snap8(y + (rowHeights[r] - sz.h) / 2),
+        w: Math.round(sz.w),
+        h: Math.round(sz.h),
+      });
+    });
+  } else {
+    // Hierarchical Dagre layout ('tb', 'lr', or 'selection' auto-detecting direction)
+    const dir: 'tb' | 'lr' = preset === 'lr' ? 'lr' : 'tb';
+    const g = new dagre.graphlib.Graph();
+    g.setGraph({
+      rankdir: dir === 'lr' ? 'LR' : 'TB',
+      nodesep: dir === 'lr' ? 44 : 52,
+      ranksep: dir === 'lr' ? 84 : 72,
+      marginx: 32,
+      marginy: 28,
+    });
+    g.setDefaultEdgeLabel(() => ({}));
+
+    targetNodes.forEach((n) => {
+      const { w, h } = getDefaultNodeSize(n);
+      g.setNode(n.id, { width: w, height: h });
+    });
+
+    doc.edges.forEach((e) => {
+      if (g.hasNode(e.from) && g.hasNode(e.to)) g.setEdge(e.from, e.to);
+    });
+
+    dagre.layout(g);
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const rawPos = new Map<string, { x: number; y: number; w: number; h: number }>();
+    targetNodes.forEach((n) => {
+      const pos = g.node(n.id);
+      if (!pos) return;
+      const x = pos.x - pos.width / 2;
+      const y = pos.y - pos.height / 2;
+      rawPos.set(n.id, { x, y, w: pos.width, h: pos.height });
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x + pos.width);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y + pos.height);
+    });
+
+    const cw = maxX - minX;
+    const ch = maxY - minY;
+    const offsetX = Number.isFinite(cw) ? origCenterX - cw / 2 - minX : 0;
+    const offsetY = Number.isFinite(ch)
+      ? (isSelectionOnly ? origCenterY - ch / 2 - minY : Math.max(28, (STAGE_H - 60 - ch) / 2 - minY))
+      : 28;
+
+    rawPos.forEach((pos, id) => {
+      laidOut.set(id, {
+        x: snap8(pos.x + offsetX),
+        y: snap8(pos.y + offsetY),
+        w: Math.round(pos.w),
+        h: Math.round(pos.h),
+      });
+    });
+  }
+
+  // First apply non-group node positions
+  const intermediateNodes = doc.nodes.map((n) => {
+    const pos = laidOut.get(n.id);
     if (!pos) return n;
-    if (!forceAll && typeof n.x === 'number' && typeof n.y === 'number') return n;
+    return { ...n, x: pos.x, y: pos.y, w: pos.w, h: pos.h };
+  });
+
+  // Then tightly wrap each group around its actual children (preventing multi-group overlap)
+  const posById = new Map(intermediateNodes.map((n) => [n.id, n]));
+  const updatedNodes: FlowNode[] = intermediateNodes.map((n) => {
+    if (n.type !== 'group') return n;
+    const kids = groupChildren.get(n.id) ?? [];
+    const childNodes = kids.map((id) => posById.get(id)).filter((x): x is FlowNode => Boolean(x));
+    if (childNodes.length === 0) return n;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    childNodes.forEach((c) => {
+      const def = getDefaultNodeSize(c);
+      const cx = c.x ?? 0;
+      const cy = c.y ?? 0;
+      minX = Math.min(minX, cx);
+      maxX = Math.max(maxX, cx + (c.w ?? def.w));
+      minY = Math.min(minY, cy);
+      maxY = Math.max(maxY, cy + (c.h ?? def.h));
+    });
+    if (!Number.isFinite(minX)) return n;
+    const padX = 32;
+    const padTop = 40;
+    const padBottom = 26;
     return {
       ...n,
-      x: Math.round((pos.x + offsetX) / 8) * 8,
-      y: Math.round((pos.y + offsetY) / 8) * 8,
-      w: Math.round(pos.w),
-      h: Math.round(pos.h),
+      x: snap8(minX - padX),
+      y: snap8(minY - padTop),
+      w: snap8(maxX - minX + padX * 2),
+      h: snap8(maxY - minY + padTop + padBottom),
     };
   });
 
-  const updatedScenes = forceAll
-    ? doc.scenes.map((sc) => ({ ...sc, overrides: undefined, camera: { scale: 1, tx: 0, ty: 0, autoFit: true } }))
-    : doc.scenes;
+  const updatedEdges =
+    preset === 'tb' || preset === 'lr'
+      ? rebindEdgePorts(doc.edges, targetIdSet, preset)
+      : doc.edges;
 
-  return { ...doc, nodes: updatedNodes, scenes: updatedScenes };
+  return { ...doc, nodes: updatedNodes, edges: updatedEdges };
 }
 
-export function resolveEffectiveNode(node: FlowNode, scene: FlowScene): EffectiveNode {
+export function applyAutoLayout(doc: FlowPicDocument, forceAll = false): FlowPicDocument {
+  const needsLayout = forceAll || doc.nodes.some((n) => typeof n.x !== 'number' || typeof n.y !== 'number');
+  if (!needsLayout) return doc;
+  return applySmartLayout(doc, 'tb');
+}
+
+export function resolveEffectiveNode(node: FlowNode, scene: FlowScene | undefined, enableScenes = true): EffectiveNode {
   const defaults = getDefaultNodeSize(node);
-  const ov = scene.overrides?.[node.id];
-  const vis = scene.states?.[node.id] ?? 'context';
+  const ov = enableScenes ? scene?.overrides?.[node.id] : undefined;
+
+  let vis: EffectiveNode['vis'] = 'context';
+  if (enableScenes && scene) {
+    const explicit = scene.states?.[node.id];
+    if (explicit) {
+      vis = explicit;
+    } else if (scene.backdrop) {
+      const hasAnyFocus = Object.values(scene.states ?? {}).some((v) => v === 'focus');
+      vis = hasAnyFocus ? scene.backdrop : 'context';
+    } else {
+      vis = 'context';
+    }
+  }
+
   return {
     id: node.id,
     type: node.type,
@@ -135,7 +342,8 @@ export function resolveSceneCamera(nodes: EffectiveNode[], scene: FlowScene): { 
     return { scale: cam.scale ?? 1, tx: cam.tx ?? 0, ty: cam.ty ?? 0 };
   }
 
-  const relevant = nodes.filter((n) => n.vis === 'focus' || n.vis === 'context');
+  const focusNodes = nodes.filter((n) => n.vis === 'focus');
+  const relevant = focusNodes.length > 0 ? focusNodes : nodes.filter((n) => n.vis === 'context');
   const pool = relevant.length > 0 ? relevant : nodes.filter((n) => n.vis !== 'hidden');
   if (pool.length === 0) return { scale: 1, tx: 0, ty: 0 };
 
@@ -150,12 +358,12 @@ export function resolveSceneCamera(nodes: EffectiveNode[], scene: FlowScene): { 
     maxY = Math.max(maxY, n.y + n.h);
   });
 
-  const boxW = Math.max(200, maxX - minX);
-  const boxH = Math.max(120, maxY - minY);
-  const scale = Math.min(1.22, Math.max(0.55, Math.min((STAGE_W - 140) / boxW, (STAGE_H - 120) / boxH)));
+  const bw = Math.max(240, maxX - minX + 120);
+  const bh = Math.max(180, maxY - minY + 120);
+  const scale = Math.min(1.25, Math.max(0.55, Math.min(STAGE_W / bw, (STAGE_H - 60) / bh)));
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
   const tx = (STAGE_W / 2 - cx) * scale;
-  const ty = ((STAGE_H - 40) / 2 - cy) * scale;
+  const ty = ((STAGE_H - 70) / 2 - cy) * scale;
   return { scale, tx, ty };
 }

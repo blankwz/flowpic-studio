@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Circle, Download, FolderOpen, Keyboard, Maximize2, Minimize2, Pause, Play, Redo2, Search, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Circle, Clapperboard, Download, FolderOpen, Home, Keyboard, LayoutGrid, Maximize2, Minimize2, Pause, Play, Redo2, Search, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
 import { useFlowStore } from '../store/useFlowStore';
 import { exportJSON, exportStagePNG, exportStageSVG, exportStandaloneHTML, startPresentationRecording } from '../engine/exporter';
 import { FlowIcon } from './BrandIcons';
@@ -20,7 +20,10 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
     doc,
     sceneIdx,
     mode,
+    selectedNodeIds,
     isPlaying,
+    openHome,
+    toggleScenesEnabled,
     setMode,
     setSceneIdx,
     setPlaying,
@@ -32,9 +35,11 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
     notify,
   } = useFlowStore();
   const [exportOpen, setExportOpen] = useState(false);
+  const [layoutOpen, setLayoutOpen] = useState(false);
   const [recording, setRecording] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const recorderRef = useRef<{ stop: () => void } | null>(null);
+  const scenesEnabled = doc.enableScenes !== false;
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -148,6 +153,14 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
           <>
             <button
               type="button"
+              onClick={openHome}
+              title="返回项目主页"
+              className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
+            >
+              <Home size={13} />
+            </button>
+            <button
+              type="button"
               onClick={onOpenProjects}
               title="切换或新建画布项目"
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-zinc-200 hover:bg-white/10 hover:text-white cursor-pointer shrink-0"
@@ -162,6 +175,9 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             </div>
             <span className="text-[13.5px] font-semibold tracking-tight text-zinc-100 whitespace-nowrap truncate">
               {doc.title}
+            </span>
+            <span className="hidden xl:inline rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-mono text-zinc-500 shrink-0">
+              v{__APP_VERSION__}
             </span>
             {doc.subtitle && (
               <span className="text-[12.5px] text-zinc-400 truncate hidden lg:inline">{doc.subtitle}</span>
@@ -182,14 +198,30 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
           </button>
         )}
 
-        <div className="inline-flex rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
-          <button type="button" onClick={() => setMode('present')} className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'present' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}>
-            演示
-          </button>
-          <button type="button" onClick={() => setMode('edit')} className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'edit' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}>
-            编辑画图
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => toggleScenesEnabled()}
+          title={scenesEnabled ? '当前已开启多镜演示，点击可切换为纯画图模式' : '当前为纯画图模式，点击可开启多镜演示'}
+          className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs transition-colors cursor-pointer ${
+            scenesEnabled
+              ? 'border-white/18 bg-white/10 text-white'
+              : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:text-zinc-200 hover:bg-white/10'
+          }`}
+        >
+          <Clapperboard size={13} />
+          <span className="hidden xl:inline">{scenesEnabled ? '分镜已开' : '开启分镜'}</span>
+        </button>
+
+        {scenesEnabled && (
+          <div className="inline-flex rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
+            <button type="button" onClick={() => setMode('present')} className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'present' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}>
+              演示
+            </button>
+            <button type="button" onClick={() => setMode('edit')} className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'edit' ? 'bg-white/12 text-white' : 'text-zinc-400 hover:text-zinc-200'}`}>
+              编辑画图
+            </button>
+          </div>
+        )}
 
         {mode === 'edit' && (
           <>
@@ -199,19 +231,50 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenAI, onOpenProjects, onOpen
             <button type="button" onClick={handleRedo} title="重做 (Ctrl+Shift+Z)" className="p-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer">
               <Redo2 size={14} />
             </button>
-            <button type="button" onClick={runAutoLayout} title="基于 Dagre 自动层次排版" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
-              <Wand2 size={13} />
-              <span className="hidden md:inline">智能排版</span>
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setLayoutOpen((v) => !v)}
+                title="智能排版策略（纵向 / 横向 / 网格 / 局部选区）"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                <Wand2 size={13} />
+                <span className="hidden md:inline">智能排版</span>
+                <ChevronDown size={11} className="text-zinc-400" />
+              </button>
+              {layoutOpen && (
+                <div onMouseLeave={() => setLayoutOpen(false)} className="absolute right-0 mt-1.5 w-52 rounded-xl border border-white/15 bg-[#141418] p-1 shadow-2xl z-50 flex flex-col gap-0.5">
+                  <button type="button" onClick={() => { setLayoutOpen(false); runAutoLayout('tb'); }} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer inline-flex items-center gap-2">
+                    <ArrowDown size={12} className="text-zinc-400" /> 纵向分层架构 (Top → Bottom)
+                  </button>
+                  <button type="button" onClick={() => { setLayoutOpen(false); runAutoLayout('lr'); }} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer inline-flex items-center gap-2">
+                    <ArrowRight size={12} className="text-zinc-400" /> 横向流水线 (Left → Right)
+                  </button>
+                  <button type="button" onClick={() => { setLayoutOpen(false); runAutoLayout('grid'); }} className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer inline-flex items-center gap-2">
+                    <LayoutGrid size={12} className="text-zinc-400" /> 整齐网格矩阵 (Tidy Grid)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedNodeIds.length < 2}
+                    onClick={() => { setLayoutOpen(false); runAutoLayout('selection'); }}
+                    className="text-left px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 disabled:opacity-40 cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <Wand2 size={12} className="text-zinc-400" /> 仅排版选中区域 ({selectedNodeIds.length})
+                  </button>
+                </div>
+              )}
+            </div>
           </>
         )}
 
-        <button type="button" onClick={togglePlay} title="空格键（演示态）切换播放" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
-          {isPlaying ? <Pause size={13} /> : <Play size={13} />}
-          <span>{isPlaying ? '暂停' : '播放'}</span>
-        </button>
+        {scenesEnabled && (
+          <button type="button" onClick={togglePlay} title="空格键（演示态）切换播放" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-zinc-200 hover:bg-white/10 cursor-pointer">
+            {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+            <span>{isPlaying ? '暂停' : '播放'}</span>
+          </button>
+        )}
 
-        {mode === 'present' && (
+        {scenesEnabled && mode === 'present' && (
           <button
             type="button"
             onClick={toggleFullscreen}

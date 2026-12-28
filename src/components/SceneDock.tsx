@@ -9,6 +9,7 @@ export const SceneDock: React.FC = () => {
   const progressRef = useRef(0);
 
   const scene = doc.scenes[sceneIdx] ?? doc.scenes[0];
+  const scenesEnabled = doc.enableScenes !== false;
 
   useEffect(() => {
     progressRef.current = 0;
@@ -16,7 +17,7 @@ export const SceneDock: React.FC = () => {
   }, [sceneIdx, doc]);
 
   useEffect(() => {
-    if (!isPlaying || mode !== 'present' || doc.scenes.length <= 1) return;
+    if (!scenesEnabled || !isPlaying || mode !== 'present' || doc.scenes.length <= 1) return;
     let rafId = 0;
     let last = performance.now();
     const dur = doc.autoPlayMs ?? 3600;
@@ -37,7 +38,9 @@ export const SceneDock: React.FC = () => {
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, mode, doc.scenes.length, doc.autoPlayMs, nextScene]);
+  }, [scenesEnabled, isPlaying, mode, doc.scenes.length, doc.autoPlayMs, nextScene]);
+
+  if (!scenesEnabled) return null;
 
   return (
     <div

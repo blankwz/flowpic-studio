@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
-import type { FlowEdge, FlowNode, FlowPicDocument, FlowScene, NodeVisibility, PortSide } from '../schema/flowpic';
-import { applyAutoLayout, getDefaultNodeSize, STAGE_H, STAGE_W } from '../engine/layout';
+import type { FlowEdge, FlowNode, FlowPicDocument, FlowScene, NodeVisibility, PortSide, SceneBackdrop } from '../schema/flowpic';
+import { applyAutoLayout, applySmartLayout, getDefaultNodeSize, STAGE_H, STAGE_W, type LayoutPreset } from '../engine/layout';
 import { loadProjectsFromIDB, saveProjectsToIDB } from '../engine/storage';
 import { createPersonalAgentStackPreset, createPresetByKey, type PresetKey } from '../data/presets';
 
@@ -148,6 +148,7 @@ function createStarterSubDoc(title: string): FlowPicDocument {
   };
 }
 
+export type AppView = 'home' | 'studio';
 export type AppMode = 'present' | 'edit';
 export type CanvasTool = 'select' | 'hand';
 export type InspectorTab = 'element' | 'scene' | 'meta';
@@ -157,6 +158,7 @@ const boot = loadInitialProjects();
 const bootDoc = boot.projects.find((p) => p.id === boot.activeId)?.doc ?? boot.projects[0].doc;
 
 interface FlowState {
+  view: AppView;
   projects: ProjectEntry[];
   activeProjectId: string;
   navPath: NavCrumb[];
@@ -164,6 +166,7 @@ interface FlowState {
   sceneIdx: number;
   mode: AppMode;
   activeTool: CanvasTool;
+  spotlightBrush: boolean;
   isPlaying: boolean;
   selectedType: 'node' | 'edge' | null;
   selectedId: string | null;
@@ -202,11 +205,22 @@ interface FlowState {
   packSelectedIntoSubCanvas: (boxTitle?: string) => void;
   unpackSubCanvas: (nodeId: string) => void;
 
-  // Project Library
+  // Home & Project Library
+  openHome: () => void;
+  openProject: (projectId: string) => void;
+  renameProject: (projectId: string, title: string) => void;
   createProject: (presetKey: PresetKey, customDoc?: FlowPicDocument) => void;
   switchProject: (projectId: string) => void;
   duplicateProject: (projectId: string) => void;
   deleteProject: (projectId: string) => void;
+
+  // Optional Scenes & Director Spotlight
+  toggleScenesEnabled: (enabled?: boolean) => void;
+  toggleSpotlightBrush: () => void;
+  setSceneBackdrop: (backdrop: SceneBackdrop) => void;
+  spotlightSelectedNodes: (backdrop?: SceneBackdrop) => void;
+  spotlightWithNeighbors: (nodeId: string, backdrop?: SceneBackdrop) => void;
+  cycleNodeSpotlight: (nodeId: string) => void;
 
   // Document mutations
   setDoc: (next: FlowPicDocument, resetScene?: boolean) => void;
@@ -236,7 +250,7 @@ interface FlowState {
   setSceneNodeState: (nodeId: string, vis: NodeVisibility) => void;
   focusOnlyNodeInScene: (nodeId: string) => void;
   resetAllNodesVisibleInScene: () => void;
-  runAutoLayout: () => void;
+  runAutoLayout: (preset?: LayoutPreset) => void;
   loadPreset: (name: PresetKey) => void;
 
   setSceneIdx: (idx: number) => void;
@@ -275,14 +289,16 @@ function commitDocUpdate(
 export const useFlowStore = create<FlowState>()(
   temporal(
     (set, get) => ({
+      view: 'home',
       projects: boot.projects,
       activeProjectId: boot.activeId,
       navPath: [],
       doc: bootDoc,
       sceneIdx: 0,
-      mode: 'present',
+      mode: bootDoc.enableScenes === false ? 'edit' : 'present',
       activeTool: 'select',
-      isPlaying: true,
+      spotlightBrush: false,
+      isPlaying: bootDoc.enableScenes !== false,
       selectedType: null,
       selectedId: null,
       selectedNodeIds: [],
@@ -729,12 +745,62 @@ export const useFlowStore = create<FlowState>()(
         get().notify(`已拆包释放 ${unpackedNodes.length} 个节点到当前画布`);
       },
 
+      openHome: () =>
+        set({
+          view: 'home',
+          isPlaying: false,
+          spotlightBrush: false,
+          connectMode: false,
+          connectSourceId: null,
+        }),
+
+      openProject: (projectId) => {
+        const target = get().projects.find((p) => p.id === projectId);
+        if (!target) return;
+        const scenesOn = target.doc.enableScenes !== false;
+        persistProjects(get().projects, projectId);
+        set({
+          view: 'studio',
+          activeProjectId: projectId,
+          navPath: [],
+          doc: target.doc,
+          sceneIdx: 0,
+          mode: scenesOn ? 'present' : 'edit',
+          isPlaying: scenesOn,
+          spotlightBrush: false,
+          selectedType: null,
+          selectedId: null,
+          selectedNodeIds: [],
+          panX: 0,
+          panY: 0,
+          zoom: 1,
+        });
+        useFlowStore.temporal.getState().clear();
+      },
+
+      renameProject: (projectId, title) => {
+        const clean = title.trim();
+        if (!clean) return;
+        const next = get().projects.map((p) =>
+          p.id === projectId ? { ...p, updatedAt: Date.now(), doc: { ...p.doc, title: clean } } : p
+        );
+        persistProjects(next, get().activeProjectId);
+        const isCurrent = get().activeProjectId === projectId && get().navPath.length === 0;
+        set({
+          projects: next,
+          doc: isCurrent ? { ...get().doc, title: clean } : get().doc,
+        });
+        get().notify(`已重命名为：${clean}`);
+      },
+
       createProject: (presetKey, customDoc) => {
         const rawDoc = customDoc ? applyAutoLayout(customDoc, false) : createPresetByKey(presetKey);
+        const scenesOn = rawDoc.enableScenes !== false;
         const entry: ProjectEntry = { id: `proj_${Date.now()}`, updatedAt: Date.now(), doc: rawDoc };
         const projects = [entry, ...get().projects];
         persistProjects(projects, entry.id);
         set({
+          view: 'studio',
           projects,
           activeProjectId: entry.id,
           navPath: [],
@@ -746,31 +812,146 @@ export const useFlowStore = create<FlowState>()(
           panX: 0,
           panY: 0,
           zoom: 1,
-          mode: presetKey === 'blank' ? 'edit' : 'present',
-          isPlaying: presetKey !== 'blank',
+          mode: scenesOn ? 'present' : 'edit',
+          isPlaying: scenesOn,
+          spotlightBrush: false,
         });
         useFlowStore.temporal.getState().clear();
         get().notify(`已新建画布：${rawDoc.title}`);
       },
 
       switchProject: (projectId) => {
+        get().openProject(projectId);
         const target = get().projects.find((p) => p.id === projectId);
-        if (!target) return;
-        persistProjects(get().projects, projectId);
+        if (target) get().notify(`已切换到：${target.doc.title}`);
+      },
+
+      toggleScenesEnabled: (enabled) => {
+        const { doc, projects, activeProjectId, navPath, inspectorTab } = get();
+        const curEnabled = doc.enableScenes !== false;
+        const nextEnabled = typeof enabled === 'boolean' ? enabled : !curEnabled;
+        const scenes =
+          doc.scenes.length > 0
+            ? doc.scenes
+            : [
+                {
+                  id: 'overview',
+                  icon: 'grid',
+                  label: '全景 Overview',
+                  captionZh: `${doc.title} 架构全景。`,
+                  states: {},
+                  camera: { scale: 1, tx: 0, ty: 0, autoFit: true },
+                },
+              ];
+        const nextDoc: FlowPicDocument = { ...doc, enableScenes: nextEnabled, scenes };
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, nextDoc);
         set({
-          activeProjectId: projectId,
-          navPath: [],
-          doc: target.doc,
+          projects: nextProjects,
+          doc: nextDoc,
           sceneIdx: 0,
-          selectedType: null,
-          selectedId: null,
-          selectedNodeIds: [],
-          panX: 0,
-          panY: 0,
-          zoom: 1,
+          mode: nextEnabled ? get().mode : 'edit',
+          isPlaying: nextEnabled ? get().isPlaying : false,
+          spotlightBrush: nextEnabled ? get().spotlightBrush : false,
+          inspectorTab: !nextEnabled && inspectorTab === 'scene' ? 'element' : inspectorTab,
         });
-        useFlowStore.temporal.getState().clear();
-        get().notify(`已切换到：${target.doc.title}`);
+        get().notify(nextEnabled ? '已开启分镜演示模式' : '已切换为纯画图模式（分镜数据已保留）');
+      },
+
+      toggleSpotlightBrush: () => {
+        const { doc, spotlightBrush } = get();
+        if (doc.enableScenes === false) {
+          get().notify('请先开启分镜模式再使用聚光笔刷');
+          return;
+        }
+        const next = !spotlightBrush;
+        set({
+          spotlightBrush: next,
+          mode: 'edit',
+          activeTool: 'select',
+          connectMode: false,
+          connectSourceId: null,
+          inspectorTab: next ? 'scene' : get().inspectorTab,
+        });
+        get().notify(next ? '已开启聚光笔刷：单击画布节点即可快速切换主角/弱化/隐藏' : '已退出聚光笔刷');
+      },
+
+      setSceneBackdrop: (backdrop) => {
+        const { doc, sceneIdx } = get();
+        const cur = doc.scenes[sceneIdx];
+        if (!cur) return;
+        const nextStates: Record<string, NodeVisibility> = {};
+        doc.nodes.forEach((n) => {
+          const prev = cur.states?.[n.id];
+          nextStates[n.id] = prev === 'focus' ? 'focus' : backdrop;
+        });
+        get().updateCurrentScene({ backdrop, states: nextStates });
+        get().notify(
+          backdrop === 'dim'
+            ? '背景策略：非主角自动弱化'
+            : backdrop === 'hidden'
+              ? '背景策略：非主角自动隐藏'
+              : '背景策略：非主角保持常规'
+        );
+      },
+
+      spotlightSelectedNodes: (backdrop) => {
+        const { doc, sceneIdx, selectedNodeIds, selectedType, selectedId } = get();
+        const cur = doc.scenes[sceneIdx];
+        if (!cur) return;
+        const ids =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : selectedType === 'node' && selectedId
+              ? [selectedId]
+              : [];
+        if (ids.length === 0) {
+          get().notify('请先选中 1 个或多个节点');
+          return;
+        }
+        const idSet = new Set(ids);
+        const bg: SceneBackdrop = backdrop ?? cur.backdrop ?? 'dim';
+        const nextStates: Record<string, NodeVisibility> = {};
+        doc.nodes.forEach((n) => {
+          nextStates[n.id] = idSet.has(n.id) ? 'focus' : bg;
+        });
+        get().updateCurrentScene({
+          backdrop: bg,
+          states: nextStates,
+          camera: { scale: cur.camera?.scale ?? 1, tx: cur.camera?.tx ?? 0, ty: cur.camera?.ty ?? 0, autoFit: true },
+        });
+        get().notify(`已将 ${ids.length} 个节点设为本镜主角`);
+      },
+
+      spotlightWithNeighbors: (nodeId, backdrop) => {
+        const { doc, sceneIdx } = get();
+        const cur = doc.scenes[sceneIdx];
+        if (!cur) return;
+        const focusSet = new Set<string>([nodeId]);
+        doc.edges.forEach((e) => {
+          if (e.from === nodeId) focusSet.add(e.to);
+          if (e.to === nodeId) focusSet.add(e.from);
+        });
+        const bg: SceneBackdrop = backdrop ?? cur.backdrop ?? 'dim';
+        const nextStates: Record<string, NodeVisibility> = {};
+        doc.nodes.forEach((n) => {
+          nextStates[n.id] = focusSet.has(n.id) ? 'focus' : bg;
+        });
+        get().updateCurrentScene({
+          backdrop: bg,
+          states: nextStates,
+          camera: { scale: cur.camera?.scale ?? 1, tx: cur.camera?.tx ?? 0, ty: cur.camera?.ty ?? 0, autoFit: true },
+        });
+        get().notify(`已点亮核心节点及 ${focusSet.size - 1} 个上下游关联节点`);
+      },
+
+      cycleNodeSpotlight: (nodeId) => {
+        const { doc, sceneIdx } = get();
+        const cur = doc.scenes[sceneIdx];
+        if (!cur) return;
+        const order: NodeVisibility[] = ['focus', 'context', 'dim', 'hidden'];
+        const curVis: NodeVisibility = cur.states?.[nodeId] ?? 'context';
+        const nextVis = order[(order.indexOf(curVis) + 1) % order.length];
+        get().setSceneNodeState(nodeId, nextVis);
       },
 
       duplicateProject: (projectId) => {
@@ -1238,11 +1419,22 @@ export const useFlowStore = create<FlowState>()(
         get().notify('已恢复全员常规显示');
       },
 
-      runAutoLayout: () => {
-        const laid = applyAutoLayout(get().doc, true);
-        const nextProjects = commitDocUpdate(get().projects, get().activeProjectId, get().navPath, laid);
-        set({ projects: nextProjects, doc: laid, panX: 0, panY: 0, zoom: 1 });
-        get().notify('已完成 Dagre 自动层次排版');
+      runAutoLayout: (preset = 'tb') => {
+        const { doc, selectedNodeIds, projects, activeProjectId, navPath } = get();
+        if (preset === 'selection' && selectedNodeIds.length < 2) {
+          get().notify('请先框选至少 2 个节点后再执行局部排版');
+          return;
+        }
+        const laid = applySmartLayout(doc, preset, selectedNodeIds);
+        const nextProjects = commitDocUpdate(projects, activeProjectId, navPath, laid);
+        set({ projects: nextProjects, doc: laid });
+        const labels: Record<LayoutPreset, string> = {
+          tb: '已完成纵向分层排版（已自动优化端口与分组包裹）',
+          lr: '已完成横向流水线排版（已自动重绑左右端口）',
+          grid: '已完成整齐网格矩阵排版',
+          selection: `已完成选中 ${selectedNodeIds.length} 个节点的局部排版`,
+        };
+        get().notify(labels[preset]);
       },
 
       loadPreset: (name) => {
